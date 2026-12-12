@@ -28,7 +28,9 @@ services:
 
   backend:
     container_name: backend-dev
-    image: cosmtrek/air
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
     ports:
       - "${SERVER_PORT:-8097}:8080"
     volumes:
@@ -36,7 +38,6 @@ services:
       - /go/pkg/mod
     working_dir: /app/service
     environment:
-      AIR_WD: /app/service
       SERVER_ADDR: "0.0.0.0:8080"
       POSTGRES_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable"
       POSTGRES_MAX_CONNS: "${POSTGRES_MAX_CONNS}"

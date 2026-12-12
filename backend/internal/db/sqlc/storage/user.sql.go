@@ -414,27 +414,19 @@ func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
 }
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (username, password, role, gender, created_at)
-VALUES (
-    $1, $2, $3, $4, NOW()
-)
+INSERT INTO users (username, password, role, telegram_id, created_at)
+VALUES ($1, $2, 'user', $3::bigint, NOW())
 RETURNING id, username, password, role, gender, banned_at, hug_slots, created_at, display_name, telegram_id, tag, special_tag, captcha_cooldown_until, captcha_type, promoted_until, promotion_message, promotion_bid, vip_remaining_seconds, vip_cooldown_until
 `
 
 type CreateUserParams struct {
-	Username string
-	Password string
-	Role     string
-	Gender   pgtype.Text
+	Username   string
+	Password   string
+	TelegramID int64
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
-	row := q.db.QueryRow(ctx, createUser,
-		arg.Username,
-		arg.Password,
-		arg.Role,
-		arg.Gender,
-	)
+	row := q.db.QueryRow(ctx, createUser, arg.Username, arg.Password, arg.TelegramID)
 	var i User
 	err := row.Scan(
 		&i.ID,

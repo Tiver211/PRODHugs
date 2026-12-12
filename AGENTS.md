@@ -9,7 +9,7 @@ Full-stack "PRODHugs" app — Go backend + Vue 3 frontend, orchestrated via Dock
 ```
 compose.yml / compose-dev.yml   # full-stack orchestration (nginx + frontend + backend + postgres)
 nginx.conf / nginx-dev.conf     # reverse proxy: /api/ -> backend, everything else -> frontend
-backend/                        # Go 1.25, Echo v4, OpenAPI codegen — has its own AGENTS.md
+backend/                        # Go 1.27.4, Echo v4, OpenAPI codegen — has its own AGENTS.md
 frontend/                       # Vue 3 + Vite 8 + Bun, shadcn-vue, Tailwind CSS v4
 ```
 

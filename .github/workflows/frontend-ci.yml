@@ -33,10 +33,13 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: "1.4.5"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - name: Audit dependencies
+        run: bun audit
 
       - name: Build
         run: bun run build-only
@@ -73,6 +76,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: ./frontend
+          pull: true
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

@@ -15,7 +15,7 @@ type PathRateLimit struct {
 	Rate  rate.Limit
 	Burst int
 	// TTL controls how long a visitor entry is kept after the last request.
-	// Longer TTL is needed for slow limits (e.g. 2/hour for registration).
+	// Slow limits need a longer TTL.
 	TTL time.Duration
 }
 
@@ -107,7 +107,7 @@ func pathFromKey(key string) string {
 func isAuthRateLimitedPath(path string) bool {
 	switch path {
 	case "/api/v1/auth/login",
-		"/api/v1/auth/register",
+		"/api/v1/auth/telegram/init",
 		"/api/v1/auth/refresh",
 		"/api/v1/auth/check-username":
 		return true

@@ -8,10 +8,8 @@ import (
 
 type CreateUser struct {
 	Username       string
-	Password       string
 	HashedPassword string
-	Role           string
-	Gender         *string
+	TelegramID     int64
 }
 
 type User struct {

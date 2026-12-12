@@ -100,17 +100,16 @@ fi
 # Unique-per-run usernames so reruns don't trip on the previous run's data.
 suffix="$(date +%s)_${RANDOM:-$$}"
 USER_A="smoke_a_${suffix}"
-USER_B="smoke_b_${suffix}"
+USER_B="${USER_A}_1"
 PASS="Smoke_test_password_42!"
 
-# ── Negative: register with a weak password should be rejected ────────────
-http_call reg_weak "$BASE/api/v1/auth/register" \
-    -H 'Content-Type: application/json' \
-    -d "{\"username\":\"smoke_weak_${suffix}\",\"password\":\"abc\"}"
-if [ "$reg_weak" = "400" ] || [ "$reg_weak" = "422" ]; then
-    report OK "register rejects weak password"
+# Confirm that even a valid password cannot create an account.
+http_call signup "$BASE/api/v1/auth/register" -H 'Content-Type: application/json' \
+    -d "$(jq -nc --arg u "$USER_A" --arg p "$PASS" '{username:$u,password:$p}')"
+if [ "$signup" = "404" ]; then
+    report OK "password registration removed"
 else
-    report FAIL "register rejects weak password" "HTTP $reg_weak (ожидали 400/422)"
+    report FAIL "password registration removed" "HTTP $signup"
 fi
 
 # ── Auth-required endpoint without a token should be 401 ──────────────────
@@ -121,65 +120,26 @@ else
     report FAIL "users/me without token rejects (401)" "HTTP $no_auth"
 fi
 
-# ── Register user A ───────────────────────────────────────────────────────
-http_call reg_a "$BASE/api/v1/auth/register" \
-    -c "$COOKIE_JAR" \
-    -H 'Content-Type: application/json' \
-    -d "{\"username\":\"${USER_A}\",\"password\":\"${PASS}\"}"
-if [ "$reg_a" = "200" ] || [ "$reg_a" = "201" ]; then
-    report OK "POST /auth/register (user A)"
+# Seed an unlinked legacy user and exercise Telegram registration in the test DB.
+if (cd "$(dirname "$0")/../../backend" && SMOKE_DATABASE_URL="$POSTGRES_URL" \
+    SMOKE_USERNAME="$USER_A" SMOKE_PASSWORD="$PASS" \
+    go test -count=1 -run '^TestTelegramRegistration$' ./internal/service/user); then
+    report OK "Telegram registration and repeat login"
 else
-    report FAIL "POST /auth/register (user A)" "HTTP $reg_a, body=$(head -c 200 "$reg_a_body")"
+    report FAIL "Telegram registration"
+    exit "$fails"
 fi
-
-TOKEN_A=$(jq -r '.token // empty' "$reg_a_body" 2>/dev/null || echo "")
-USER_A_ID=$(jq -r '.user.id // empty' "$reg_a_body" 2>/dev/null || echo "")
-if [ -z "$TOKEN_A" ]; then
-    # Login fallback in case the register endpoint stopped returning the token.
-    http_call log_a "$BASE/api/v1/auth/login" \
-        -c "$COOKIE_JAR" \
-        -H 'Content-Type: application/json' \
-        -d "{\"username\":\"${USER_A}\",\"password\":\"${PASS}\"}"
-    if [ "$log_a" = "200" ]; then
-        TOKEN_A=$(jq -r '.token // empty' "$log_a_body")
-        USER_A_ID=$(jq -r '.user.id // empty' "$log_a_body")
-        report OK "POST /auth/login (user A fallback)"
-    else
-        report FAIL "POST /auth/login (user A fallback)" "HTTP $log_a"
-    fi
-fi
-
-if [ -z "$TOKEN_A" ]; then
-    report FAIL "auth flow user A" "не получили токен — пропускаю авторизованные проверки"
-    echo
-    echo "--- service log (tail) ---"
-    tail -n 60 "$SERVICE_LOG"
-    echo
-    echo "SUMMARY: ${ok_count} OK, ${fails} FAIL"
+http_call log_a "$BASE/api/v1/auth/login" -c "$COOKIE_JAR" \
+    -H 'Content-Type: application/json' \
+    -d "$(jq -nc --arg u "$USER_A" --arg p "$PASS" '{username:$u,password:$p}')"
+TOKEN_A=$(jq -r '.token // empty' "$log_a_body")
+if [ "$log_a" = "200" ] && [ -n "$TOKEN_A" ] && jq -e '.user.telegram_id == null' "$log_a_body" >/dev/null; then
+    report OK "existing unlinked user can log in by password"
+else
+    report FAIL "legacy login" "HTTP $log_a"
     exit "$fails"
 fi
 auth_a=( -H "Authorization: Bearer $TOKEN_A" )
-
-# ── Negative: registering the same username again is a duplicate ──────────
-http_call reg_dup "$BASE/api/v1/auth/register" \
-    -H 'Content-Type: application/json' \
-    -d "{\"username\":\"${USER_A}\",\"password\":\"${PASS}\"}"
-if [ "$reg_dup" = "409" ] || [ "$reg_dup" = "400" ]; then
-    report OK "register rejects duplicate username"
-else
-    report FAIL "register rejects duplicate username" "HTTP $reg_dup (ожидали 409/400)"
-fi
-
-# ── Register user B (target for hug + note flows) ─────────────────────────
-http_call reg_b "$BASE/api/v1/auth/register" \
-    -H 'Content-Type: application/json' \
-    -d "{\"username\":\"${USER_B}\",\"password\":\"${PASS}\"}"
-if [ "$reg_b" = "200" ] || [ "$reg_b" = "201" ]; then
-    report OK "POST /auth/register (user B)"
-else
-    report FAIL "POST /auth/register (user B)" "HTTP $reg_b"
-fi
-USER_B_ID=$(jq -r '.user.id // empty' "$reg_b_body" 2>/dev/null || echo "")
 
 # ── /api/v1/users/me ──────────────────────────────────────────────────────
 http_call me "$BASE/api/v1/users/me" "${auth_a[@]}"
@@ -204,6 +164,8 @@ if [ "$search_at" = "200" ] && jq -e --arg u "$USER_B" 'any(.[]; .username == $u
 else
     report FAIL "GET /api/v2/users/search?q=@..." "HTTP $search_at"
 fi
+
+USER_B_ID=$(jq -r --arg u "$USER_B" '.[] | select(.username == $u) | .id' "$search_at_body")
 
 # ── /api/v2/users/@USER_B/profile ─────────────────────────────────────────
 http_call prof "$BASE/api/v2/users/@${USER_B}/profile" "${auth_a[@]}"

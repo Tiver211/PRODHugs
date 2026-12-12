@@ -26,7 +26,7 @@ const ws = useWebSocket()
 const authReady = ref(false)
 
 const showLayout = computed(() => {
-  return auth.isAuthenticated && !['login', 'register'].includes(route.name as string)
+  return auth.isAuthenticated && route.name !== 'login'
 })
 
 const wsCleanups: Array<() => void> = []

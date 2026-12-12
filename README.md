@@ -18,7 +18,7 @@ Full-stack social app for virtual hugs. Go backend + Vue 3 frontend, orchestrate
 | Layer | Stack |
 |-------|-------|
 | Frontend | Vue 3.5, TypeScript, Vite 8, Bun, Pinia, Tailwind CSS v4, shadcn-vue |
-| Backend | Go 1.25, Echo v4, OpenAPI codegen, sqlc, goose migrations |
+| Backend | Go 1.27.4, Echo v4, OpenAPI codegen, sqlc, goose migrations |
 | Database | PostgreSQL 18 |
 | Proxy | nginx |
 | Observability | Grafana Alloy, Prometheus, Loki |
@@ -38,7 +38,7 @@ alloy-config.alloy              # Grafana Alloy config for metrics/logs
 ### Prerequisites
 
 - Docker & Docker Compose
-- (For local dev without Docker) Go 1.25+, Bun, PostgreSQL
+- (For local dev without Docker) Go 1.27.4+, Bun, PostgreSQL
 
 ### Environment
 

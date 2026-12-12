@@ -2,7 +2,7 @@
 
 ## Project
 
-Go backend (Go 1.25, Echo v4) using OpenAPI-first code generation, PostgreSQL via sqlc, goose migrations. Template-based — `go.mod` module is still `go-service-template`.
+Go backend (Go 1.27.4, Echo v4) using OpenAPI-first code generation, PostgreSQL via sqlc, goose migrations. Template-based — `go.mod` module is still `go-service-template`.
 
 ## Generated code — do not edit
 

@@ -13,9 +13,7 @@ const router = createRouter({
     },
     {
       path: '/register',
-      name: 'register',
-      component: () => import('@/views/RegisterView.vue'),
-      meta: { guest: true },
+      redirect: '/login',
     },
     {
       path: '/',
@@ -89,7 +87,7 @@ router.beforeEach(async (to, _from, next) => {
   let token = accessToken.value
 
   // Try a silent refresh for both auth- AND guest-only routes. Without this,
-  // a logged-in user opening /login or /register directly (no in-memory
+  // a logged-in user opening /login directly (no in-memory
   // access token but a valid refresh cookie) would still see the form
   // instead of being bounced to /dashboard.
   if (!token && (to.meta.auth || to.meta.guest)) {

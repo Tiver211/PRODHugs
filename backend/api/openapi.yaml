@@ -932,52 +932,6 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
 
-  /auth/register:
-    post:
-      summary: Register a new user
-      operationId: registerUser
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - username
-                - password
-              properties:
-                  username:
-                    type: string
-                    minLength: 3
-                    maxLength: 32
-                    pattern: '^[a-zA-Z][a-zA-Z0-9_]*$'
-                    description: 'Username must be 3-32 characters, start with a letter, and contain only letters, numbers, and underscores'
-                  password:
-                    type: string
-                    minLength: 8
-                    maxLength: 128
-                    description: 'Password must be 8-128 characters, contain at least one letter, one digit, and one special character'
-                  gender:
-                    $ref: '#/components/schemas/Gender'
-
-              additionalProperties: false
-      responses:
-        '201':
-          description: User registered successfully
-          headers:
-            Set-Cookie:
-              description: Refresh token cookie
-              schema:
-                type: string
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AuthResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '409':
-          $ref: '#/components/responses/Conflict'
-
   /auth/login:
     post:
       summary: Login
@@ -1081,7 +1035,7 @@ paths:
       summary: Start a Telegram login session
       operationId: initTelegramLogin
       description: >
-        Creates a new Telegram login session. Returns a bot deep-link URL and a
+        After bot confirmation, an unknown Telegram ID creates a new account. Returns a bot deep-link URL and a
         poll token. The client should open the bot URL and poll /auth/telegram/poll.
       responses:
         '200':

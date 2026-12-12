@@ -1,0 +1,54 @@
+package user
+
+import (
+	"context"
+	"os"
+	"testing"
+	"time"
+
+	userrepo "go-service-template/internal/repository/user"
+	"go-service-template/internal/telegram"
+	"go-service-template/pkg/crypto"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// The smoke script supplies a disposable, migrated database and unique names.
+func TestTelegramRegistration(t *testing.T) {
+	url := os.Getenv("SMOKE_DATABASE_URL")
+	if url == "" {
+		t.Skip("requires smoke database")
+	}
+	ctx := context.Background()
+	db, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	name := os.Getenv("SMOKE_USERNAME")
+	hash, err := crypto.GenerateHash(os.Getenv("SMOKE_PASSWORD"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(ctx, "INSERT INTO users (username,password,role) VALUES ($1,$2,'user')", name, hash); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := New(userrepo.New(db), nil)
+	// A matching Telegram username must not take over a password account.
+	info := &telegram.TelegramUserInfo{TelegramID: time.Now().UnixMicro(), Username: name}
+	u, err := svc.LoginViaTelegram(ctx, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Username != name+"_1" || u.TelegramID == nil || *u.TelegramID != info.TelegramID {
+		t.Fatal("expected a separate, linked account")
+	}
+	again, err := svc.LoginViaTelegram(ctx, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.ID != u.ID {
+		t.Fatal("Telegram login created a duplicate account")
+	}
+}

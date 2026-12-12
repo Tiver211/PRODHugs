@@ -1,8 +1,6 @@
 -- name: CreateUser :one
-INSERT INTO users (username, password, role, gender, created_at)
-VALUES (
-    $1, $2, $3, $4, NOW()
-)
+INSERT INTO users (username, password, role, telegram_id, created_at)
+VALUES ($1, $2, 'user', sqlc.arg(telegram_id)::bigint, NOW())
 RETURNING *;
 
 -- name: GetUserByUsername :one

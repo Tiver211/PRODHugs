@@ -11,7 +11,6 @@ import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
@@ -74,7 +73,7 @@ async function handleLogin() {
       >
         <Loader2 class="h-8 w-8 animate-spin text-primary" />
         <p class="text-sm text-center text-muted-foreground px-6">
-          Нажмите <strong>Start</strong> в открывшемся боте, чтобы войти
+          Нажмите <strong>Start</strong> в открывшемся боте, чтобы войти или создать аккаунт
         </p>
         <Button
           variant="ghost"
@@ -88,7 +87,7 @@ async function handleLogin() {
       <CardHeader class="text-center">
         <img src="/logo.webp" alt="PROD" class="mx-auto mb-2 size-12 rounded-lg object-contain" />
         <CardTitle class="text-xl">Вход</CardTitle>
-        <CardDescription>Войди в свой аккаунт PRODнимашек</CardDescription>
+        <CardDescription>Уже есть аккаунт? Войди по имени и паролю, даже если Telegram не привязан.</CardDescription>
       </CardHeader>
       <CardContent>
         <form @submit.prevent="handleLogin" class="grid gap-4">
@@ -134,7 +133,10 @@ async function handleLogin() {
         </form>
         <!-- Telegram login section -->
         <div class="mt-6 flex flex-col items-center">
-          <Separator class="my-2 w-full" />
+          <Separator class="mb-4 w-full" />
+          <p class="mb-3 text-center text-sm text-muted-foreground">
+            Впервые здесь? Создать аккаунт можно только через Telegram.
+          </p>
           <Button
             type="button"
             variant="outline"
@@ -143,24 +145,13 @@ async function handleLogin() {
             @click="startTelegramLogin"
           >
             <Send class="w-4 h-4" />
-            {{ telegramLoading ? 'Открывается бот...' : 'Войти через Telegram' }}
+            {{ telegramLoading ? 'Открывается бот...' : 'Продолжить через Telegram' }}
           </Button>
           <p v-if="telegramError" class="mt-2 text-sm text-destructive text-center">
             {{ telegramError }}
           </p>
         </div>
       </CardContent>
-      <CardFooter class="justify-center">
-        <p class="text-sm text-muted-foreground">
-          Нет аккаунта?
-          <RouterLink
-            to="/register"
-            class="text-foreground underline underline-offset-4 hover:text-primary"
-          >
-            Зарегистрироваться
-          </RouterLink>
-        </p>
-      </CardFooter>
     </Card>
   </div>
 </template>

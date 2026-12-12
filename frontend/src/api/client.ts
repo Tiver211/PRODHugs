@@ -58,7 +58,6 @@ function processPendingQueue(token: string | null, error: unknown) {
 
 const AUTH_PATHS = [
   '/auth/login',
-  '/auth/register',
   '/auth/refresh',
   '/auth/logout',
   '/auth/telegram/init',
@@ -137,13 +136,9 @@ export default api
 
 // Auth
 export const authApi = {
-  register: (username: string, password: string, gender?: string) =>
-    api.post('/auth/register', { username, password, ...(gender ? { gender } : {}) }),
   login: (username: string, password: string) => api.post('/auth/login', { username, password }),
   logout: () => api.post('/auth/logout'),
   me: () => api.get('/users/me'),
-  checkUsername: (username: string) =>
-    api.get<{ available: boolean }>('/auth/check-username', { params: { username } }),
   initTelegramLogin: () =>
     api.post<{ bot_url: string; poll_token: string }>('/auth/telegram/init'),
   pollTelegramLogin: (pollToken: string) =>

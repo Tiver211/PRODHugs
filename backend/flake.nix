@@ -15,7 +15,7 @@
       let
         pkgs = import nixpkgs { inherit system; };
 
-        goVersion = pkgs.go_1_25;
+        goVersion = pkgs.go_1_27;
       in
       {
         devShells.default = pkgs.mkShell {
@@ -26,6 +26,7 @@
             gotools
             delve
             golangci-lint
+            govulncheck
 
             air
 

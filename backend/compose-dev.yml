@@ -4,14 +4,15 @@ volumes:
 services:
   service:
     container_name: backend-dev
-    image: cosmtrek/air
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
     ports:
       - "${SERVER_PORT}:8080"
     volumes:
       - ./:/app/service:Z
     working_dir: /app/service
     environment:
-      AIR_WD: /app/service
 
       SERVER_ADDR: "0.0.0.0:8080"
 

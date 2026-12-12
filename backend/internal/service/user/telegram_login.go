@@ -53,9 +53,8 @@ func (s *service) LoginViaTelegram(ctx context.Context, info *telegram.TelegramU
 
 	input := &models.CreateUser{
 		Username:       username,
-		Password:       randomPassword,
+		TelegramID:     info.TelegramID,
 		HashedPassword: hash,
-		Role:           "user",
 	}
 
 	u, err = s.repo.Create(ctx, input)
@@ -63,19 +62,12 @@ func (s *service) LoginViaTelegram(ctx context.Context, info *telegram.TelegramU
 		return nil, fmt.Errorf("create user: %w", err)
 	}
 
-	// Set telegram_id
-	u, err = s.repo.SetTelegramID(ctx, u.ID, info.TelegramID)
-	if err != nil {
-		return nil, fmt.Errorf("set telegram ID: %w", err)
-	}
-
 	// Set display name from Telegram first+last name
 	displayName := buildDisplayName(info.FirstName, info.LastName)
 	if displayName != "" {
-		u, err = s.repo.UpdateSettings(ctx, u.ID, nil, &displayName, nil)
-		if err != nil {
-			// Non-critical, log but don't fail
-			return u, nil
+		updated, err := s.repo.UpdateSettings(ctx, u.ID, nil, &displayName, nil)
+		if err == nil {
+			u = updated
 		}
 	}
 

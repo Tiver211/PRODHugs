@@ -1,9 +1,5 @@
 // Validation rules matching the backend constraints exactly.
 
-const USERNAME_MIN = 3
-const USERNAME_MAX = 32
-const USERNAME_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]*$/
-
 const PASSWORD_MIN = 8
 const PASSWORD_MAX = 128
 const HAS_LETTER = /[a-zA-Z]/
@@ -13,17 +9,6 @@ const HAS_SPECIAL = /[^a-zA-Z0-9\s]/
 export interface FieldError {
   field: string
   message: string
-}
-
-export function validateUsername(value: string): string | null {
-  const v = value.trim()
-  if (v.length === 0) return 'Введите имя пользователя'
-  if (v.length < USERNAME_MIN) return `Минимум ${USERNAME_MIN} символа`
-  if (v.length > USERNAME_MAX) return `Максимум ${USERNAME_MAX} символов`
-  if (!USERNAME_PATTERN.test(v)) {
-    return 'Только латинские буквы, цифры и _ (начинается с буквы)'
-  }
-  return null
 }
 
 export function validatePassword(value: string): string | null {
@@ -41,28 +26,6 @@ export function validateLoginForm(username: string, password: string): FieldErro
   if (username.trim().length === 0)
     errors.push({ field: 'username', message: 'Введите имя пользователя' })
   if (password.length === 0) errors.push({ field: 'password', message: 'Введите пароль' })
-  return errors
-}
-
-export function validateRegisterForm(
-  username: string,
-  password: string,
-  passwordConfirm: string,
-): FieldError[] {
-  const errors: FieldError[] = []
-
-  const usernameErr = validateUsername(username)
-  if (usernameErr) errors.push({ field: 'username', message: usernameErr })
-
-  const passwordErr = validatePassword(password)
-  if (passwordErr) errors.push({ field: 'password', message: passwordErr })
-
-  if (password.length > 0 && passwordConfirm.length === 0) {
-    errors.push({ field: 'passwordConfirm', message: 'Подтвердите пароль' })
-  } else if (password !== passwordConfirm) {
-    errors.push({ field: 'passwordConfirm', message: 'Пароли не совпадают' })
-  }
-
   return errors
 }
 
@@ -203,8 +166,8 @@ function humanizeValidationDetail(field: string, detail: string): string {
   const d = detail.toLowerCase()
 
   if (field === 'username') {
-    if (d.includes('minimum string length')) return `Минимум ${USERNAME_MIN} символа`
-    if (d.includes('maximum string length')) return `Максимум ${USERNAME_MAX} символов`
+    if (d.includes('minimum string length')) return 'Введите имя пользователя'
+    if (d.includes('maximum string length')) return 'Максимум 32 символа'
     if (d.includes('pattern')) return 'Только латинские буквы, цифры и _ (начинается с буквы)'
     return 'Некорректное имя пользователя'
   }

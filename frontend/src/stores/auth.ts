@@ -35,25 +35,6 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isAuthenticated = computed(() => !!token.value)
 
-  async function register(username: string, password: string, gender?: string) {
-    loading.value = true
-    error.value = null
-    try {
-      const res = await authApi.register(username, password, gender)
-      token.value = res.data.token
-      user.value = res.data.user
-      setAccessToken(res.data.token)
-      localStorage.setItem('user', JSON.stringify(res.data.user))
-      await router.push('/dashboard')
-    } catch (e: unknown) {
-      const err = e as { response?: { data?: { message?: string } } }
-      error.value = err.response?.data?.message || 'Ошибка регистрации'
-      throw e
-    } finally {
-      loading.value = false
-    }
-  }
-
   async function login(username: string, password: string) {
     loading.value = true
     error.value = null
@@ -105,5 +86,5 @@ export const useAuthStore = defineStore('auth', () => {
     clearAccessToken()
   })
 
-  return { token, user, loading, error, isAuthenticated, register, login, fetchMe, logout }
+  return { token, user, loading, error, isAuthenticated, login, fetchMe, logout }
 })

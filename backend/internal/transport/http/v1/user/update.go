@@ -3,6 +3,7 @@ package user
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 
 	"go-service-template/internal/errorz"
@@ -10,6 +11,12 @@ import (
 	v1 "go-service-template/internal/transport/http/v1"
 
 	"github.com/google/uuid"
+)
+
+var (
+	hasLetter  = regexp.MustCompile(`[a-zA-Z]`)
+	hasDigit   = regexp.MustCompile(`[0-9]`)
+	hasSpecial = regexp.MustCompile(`[^a-zA-Z0-9\s]`)
 )
 
 func (h *UserHandler) UpdateUserSettings(ctx context.Context, req v1.UpdateUserSettingsRequestObject) (v1.UpdateUserSettingsResponseObject, error) {

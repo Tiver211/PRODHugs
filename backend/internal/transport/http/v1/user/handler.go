@@ -13,7 +13,6 @@ import (
 )
 
 type service interface {
-	Create(ctx context.Context, input *models.CreateUser) (*models.User, string, string, error)
 	Login(ctx context.Context, username string, password string) (*models.User, string, string, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*models.User, error)
 	GetByUsername(ctx context.Context, username string) (*models.User, error)
