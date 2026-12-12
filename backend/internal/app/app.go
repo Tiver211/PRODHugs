@@ -411,6 +411,8 @@ func (a *App) initEcho() error {
 		AllowHeaders: []string{echo.HeaderOrigin, echo.HeaderContentType, echo.HeaderAccept, echo.HeaderAuthorization},
 	}))
 
+	// Measure the final status after RequestLogger has handled returned errors.
+	a.e.Use(metrics.Middleware())
 	a.e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
 		LogStatus:   true,
 		LogURI:      true,
@@ -437,7 +439,6 @@ func (a *App) initEcho() error {
 			return nil
 		},
 	}))
-	a.e.Use(metrics.Middleware())
 	a.e.Use(middleware.Recover())
 	// Integration tests can disable throttling for loopback requests.
 	if os.Getenv("AUTH_RATE_LIMIT_DISABLED") != "true" {
