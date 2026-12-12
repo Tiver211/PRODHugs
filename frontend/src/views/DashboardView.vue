@@ -206,9 +206,21 @@ function next(step: number) {
 let motion: ReturnType<typeof gsap.matchMedia>
 onMounted(() => {
   hugs
-    .searchUsers('', 12)
-    .then((list: SearchUser[]) => {
-      people.value = list.filter((p) => p.id !== auth.user?.id)
+    .searchUsers('', 20)
+    .then(async (list: SearchUser[]) => {
+      const candidates = list.filter((p) => p.id !== auth.user?.id)
+      const eligible = await Promise.all(
+        candidates.map(async (candidate) => {
+          try {
+            const cooldown = await hugs.getCooldown(candidate.id)
+            return cooldown.can_hug ? candidate : null
+          } catch {
+            // Keep the recommendation if availability cannot be checked.
+            return candidate
+          }
+        }),
+      )
+      people.value = eligible.filter((candidate): candidate is SearchUser => candidate !== null)
     })
     .catch(() => {
       people.value = []
@@ -354,31 +366,33 @@ onUnmounted(() => motion?.revert())
           <p>{{ loading ? 'Загружаем…' : 'Здесь появятся твои объятия' }}</p>
           <RouterLink to="/users">Найти друзей <ArrowUpRight :size="16" /></RouterLink>
         </div>
-        <div v-for="hug in hugs.history" :key="hug.id" class="row">
-          <template v-if="hug.giver_id === auth.user?.id"
-            ><ArrowUpRight />
-            <span
-              >Ты {{ hugFeedPhrase(auth.user?.gender, hug.hug_type) }}
-              <RouterLink :to="profileLink(hug.receiver_username, hug.receiver_id)">{{
-                hug.receiver_display_name || hug.receiver_username
-              }}</RouterLink></span
-            ></template
-          >
-          <template v-else
-            ><ArrowDownLeft /><span
-              ><RouterLink :to="profileLink(hug.giver_username, hug.giver_id)">{{
-                hug.giver_display_name || hug.giver_username
-              }}</RouterLink>
-              {{ hugFeedPhrase(hug.giver_gender, hug.hug_type) }} тебя</span
-            ></template
-          >
-          <button
-            v-if="hug.has_comment"
-            aria-label="Прочитать комментарий"
-            @click="openHugDetail(hug.id)"
-          >
-            <MessageCircle :size="18" /></button
-          ><small>{{ formatDate(hug.created_at) }}</small>
+        <div v-else class="history-list">
+          <div v-for="hug in hugs.history" :key="hug.id" class="row">
+            <template v-if="hug.giver_id === auth.user?.id"
+              ><ArrowUpRight />
+              <span
+                >Ты {{ hugFeedPhrase(auth.user?.gender, hug.hug_type) }}
+                <RouterLink :to="profileLink(hug.receiver_username, hug.receiver_id)">{{
+                  hug.receiver_display_name || hug.receiver_username
+                }}</RouterLink></span
+              ></template
+            >
+            <template v-else
+              ><ArrowDownLeft /><span
+                ><RouterLink :to="profileLink(hug.giver_username, hug.giver_id)">{{
+                  hug.giver_display_name || hug.giver_username
+                }}</RouterLink>
+                {{ hugFeedPhrase(hug.giver_gender, hug.hug_type) }} тебя</span
+              ></template
+            >
+            <button
+              v-if="hug.has_comment"
+              aria-label="Прочитать комментарий"
+              @click="openHugDetail(hug.id)"
+            >
+              <MessageCircle :size="18" /></button
+            ><small>{{ formatDate(hug.created_at) }}</small>
+          </div>
         </div>
       </section>
     </div>
@@ -744,6 +758,16 @@ small,
 }
 .records {
   min-height: 305px;
+  max-height: 520px;
+  overflow: hidden;
+}
+.history-list {
+  flex: 1;
+  min-height: 0;
+  margin-top: 8px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #55575d transparent;
 }
 .empty {
   margin: auto;
@@ -828,6 +852,7 @@ small,
   .records {
     position: relative;
     min-height: 290px;
+    max-height: 520px;
     height: auto;
   }
 }

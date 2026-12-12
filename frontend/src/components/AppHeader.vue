@@ -5,6 +5,8 @@ import {
   Bell,
   Coins,
   Settings,
+  UserRound,
+  ShieldCheck,
   LogOut,
   LayoutDashboard,
   Users,
@@ -65,13 +67,13 @@ onMounted(() => hugs.fetchBalance())
           }}</DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem @select="settings = true"><Settings />Настройки</DropdownMenuItem>
-            <DropdownMenuItem as-child
-              ><RouterLink v-if="auth.user" :to="profileLink(auth.user.username, auth.user.id)"
-                >Мой профиль</RouterLink
+            <DropdownMenuItem v-if="auth.user" as-child
+              ><RouterLink :to="profileLink(auth.user.username, auth.user.id)">
+                <UserRound />Мой профиль</RouterLink
               ></DropdownMenuItem
             >
             <DropdownMenuItem v-if="auth.user?.role === 'admin'" as-child
-              ><RouterLink to="/admin">Админ-панель</RouterLink></DropdownMenuItem
+              ><RouterLink to="/admin"><ShieldCheck />Админ-панель</RouterLink></DropdownMenuItem
             >
             <DropdownMenuItem as-child>
               <a :href="classicUrl" target="_blank" rel="noopener noreferrer">
