@@ -65,6 +65,7 @@ func TestInvitationEdit(t *testing.T) {
 			}
 			hugID := uuid.New()
 			comment := "<hello>"
+			const original = "🤗 <b>A&amp;B</b> хочет тепло тебя обнять!\n\n💬 <i>&lt;hello&gt;</i>"
 			client := New("test")
 			var sends, edits, answers, notices int
 			client.httpClient.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
@@ -78,6 +79,9 @@ func TestInvitationEdit(t *testing.T) {
 				switch {
 				case strings.HasSuffix(r.URL.Path, "/sendMessage"):
 					sends++
+					if got := r.FormValue("text"); got != original {
+						t.Errorf("unexpected invitation %q", got)
+					}
 					if r.FormValue("chat_id") != "22" || r.FormValue("reply_markup") == "" {
 						t.Error("missing invitation buttons")
 					}
@@ -86,10 +90,9 @@ func TestInvitationEdit(t *testing.T) {
 					if r.FormValue("chat_id") != "22" || r.FormValue("message_id") != "42" || r.FormValue("reply_markup") != "" {
 						t.Error("wrong edit target or stale buttons")
 					}
-					for _, want := range []string{"Вы обнялись", "A&amp;B", "+3", "&lt;hello&gt;"} {
-						if !strings.Contains(r.FormValue("text"), want) {
-							t.Errorf("edit missing %s", want)
-						}
+					want := original + "\n\n✅ <b>Принято</b> · +3 обнимани (бонус +2)"
+					if got := r.FormValue("text"); got != want {
+						t.Errorf("edited invitation = %q, want %q", got, want)
 					}
 					if scenario == "edit unavailable" {
 						fmt.Fprint(w, `{"ok":false,"error_code":400,"description":"message deleted"}`)
@@ -125,7 +128,7 @@ func TestInvitationEdit(t *testing.T) {
 			b := newBot()
 			n := NewNotifier(client, b, users, slog.Default())
 			complete := func(ctx context.Context) {
-				n.NotifyHugCompleted(ctx, hugID, users.giver.ID, users.receiver.ID, "standard", 2, &comment)
+				n.NotifyHugCompleted(ctx, hugID, users.giver.ID, users.receiver.ID, "warm", 2, &comment)
 			}
 			if scenario == "telegram without stored ID" {
 				b.hugSvc = acceptFunc(func(c context.Context, h, u uuid.UUID) (*models.Hug, error) {
@@ -149,7 +152,7 @@ func TestInvitationEdit(t *testing.T) {
 				if scenario == "website before send returns" {
 					complete(ctx)
 				}
-				n.NotifyHugSuggestion(ctx, users.receiver.ID, hugID, users.giver.ID, "standard", &comment)
+				n.NotifyHugSuggestion(ctx, users.receiver.ID, hugID, users.giver.ID, "warm", &comment)
 				if scenario == "shared Valkey" {
 					n.bot = newBot()
 				}

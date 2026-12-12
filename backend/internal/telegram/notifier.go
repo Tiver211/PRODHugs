@@ -50,19 +50,20 @@ func (n *Notifier) NotifyHugSuggestion(ctx context.Context, receiverID uuid.UUID
 		n.logger.Error("telegram: failed to look up giver", "giver_id", giverID, "error", err)
 		return
 	}
-	name := displayName(giver)
-	phrase := hugTypeSuggestionPhrase(hugType)
-
+	text := invitationText(displayName(giver), hugType, comment)
 	if n.bot != nil {
-		n.bot.SendHugSuggestion(ctx, receiverID, hugID, name, phrase, comment)
+		n.bot.SendHugSuggestion(ctx, receiverID, hugID, text)
 		return
 	}
-	// Fallback: plain text without buttons
-	text := fmt.Sprintf("🤗 <b>%s</b> %s!", name, phrase)
+	n.sendToUser(ctx, receiverID, text)
+}
+
+func invitationText(name, hugType string, comment *string) string {
+	text := fmt.Sprintf("🤗 <b>%s</b> %s!", html.EscapeString(name), hugTypeSuggestionPhrase(hugType))
 	if comment != nil && *comment != "" {
 		text += fmt.Sprintf("\n\n💬 <i>%s</i>", html.EscapeString(*comment))
 	}
-	n.sendToUser(ctx, receiverID, text)
+	return text
 }
 
 // NotifyHugCompleted edits the invitation and sends a new message only to the giver.
@@ -97,14 +98,13 @@ func (n *Notifier) NotifyHugCompleted(ctx context.Context, hugID, giverID, recei
 	if comment != nil {
 		giverMsg = fmt.Sprintf("🎉 <b>%s</b> %s %s! %s", html.EscapeString(displayName(receiver)), receiverVerb, hugWord, giverCoinText)
 	}
-	receiverMsg := fmt.Sprintf("🎉 Вы обнялись с <b>%s</b>! %s %s", html.EscapeString(displayName(giver)), coinText, pluralObnimani(int(totalCoins)))
-
-	// Append the comment to the receiver's notification
-	if comment != nil && *comment != "" {
-		receiverMsg += fmt.Sprintf("\n\n💬 <i>%s</i>", html.EscapeString(*comment))
-	}
 
 	if n.bot != nil && n.bot.enabled && receiver.TelegramID != nil {
+		receiverMsg := invitationText(displayName(giver), hugType, comment) +
+			fmt.Sprintf("\n\n✅ <b>Принято</b> · +%d %s", totalCoins, pluralObnimani(int(totalCoins)))
+		if bonusCoins > 0 {
+			receiverMsg += fmt.Sprintf(" (бонус +%d)", bonusCoins)
+		}
 		chatID := *receiver.TelegramID
 		if msg, ok := ctx.Value(callbackMessageKey{}).(callbackMessage); ok {
 			if msg.chatID == chatID {
