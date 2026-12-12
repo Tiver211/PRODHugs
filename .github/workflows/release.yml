@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "frontend/**"
+      - "backend/**"
+  workflow_dispatch:
+    inputs:
+      rebuild_frontend:
+        description: Rebuild the frontend even when its source is unchanged
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Compare with the last published pair so a cancelled build cannot lose a change.
+concurrency:
+  group: prodhugs-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.plan.outputs.backend }}
+      frontend: ${{ steps.plan.outputs.frontend }}
+      base: ${{ steps.plan.outputs.base }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          REBUILD_FRONTEND: ${{ inputs.rebuild_frontend }}
+        run: bash .github/scripts/release.sh plan >> "$GITHUB_OUTPUT"
+
+  backend:
+    needs: plan
+    if: needs.plan.outputs.backend == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/backend-ci.yml
+    with:
+      publish: true
+
+  frontend:
+    needs: plan
+    if: needs.plan.outputs.frontend == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/frontend-ci.yml
+    with:
+      publish: true
+
+  publish:
+    needs: [plan, backend, frontend]
+    if: >-
+      always() && !cancelled() && needs.plan.result == 'success' &&
+      (needs.backend.result == 'success' || needs.frontend.result == 'success') &&
+      (needs.backend.result == 'success' || needs.plan.outputs.backend == 'false') &&
+      (needs.frontend.result == 'success' || needs.plan.outputs.frontend == 'false')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Publish one complete release for Argo CD
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+          BACKEND_DIGEST: ${{ needs.backend.outputs.digest }}
+          FRONTEND_DIGEST: ${{ needs.frontend.outputs.digest }}
+          REBUILD_FRONTEND: ${{ inputs.rebuild_frontend }}
+        run: bash .github/scripts/release.sh publish

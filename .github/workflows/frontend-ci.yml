@@ -1,10 +1,15 @@
 name: Frontend CI
 
 on:
-  push:
-    branches: [master]
-    paths:
-      - "frontend/**"
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        required: true
+    outputs:
+      digest:
+        description: Immutable GHCR image digest
+        value: ${{ jobs.build-and-push.outputs.digest }}
   pull_request:
     branches: [master]
     paths:
@@ -46,7 +51,9 @@ jobs:
 
   build-and-push:
     needs: check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    if: inputs.publish && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
 
     steps:
@@ -73,6 +80,7 @@ jobs:
             type=raw,value=latest
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@v7
         with:
           context: ./frontend

@@ -1,10 +1,15 @@
 name: Backend CI
 
 on:
-  push:
-    branches: [master]
-    paths:
-      - "backend/**"
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        required: true
+    outputs:
+      digest:
+        description: Immutable GHCR image digest
+        value: ${{ jobs.build-and-push.outputs.digest }}
   pull_request:
     branches: [master]
     paths:
@@ -79,7 +84,7 @@ jobs:
     needs: check
     outputs:
       digest: ${{ steps.build.outputs.digest }}
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: inputs.publish && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
 
     steps:
@@ -116,37 +121,3 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-  publish-release:
-    needs: build-and-push
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency: prodhugs-backend-release
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-
-      - name: Publish the immutable backend digest for Argo CD
-        env:
-          DIGEST: ${{ needs.build-and-push.outputs.digest }}
-        run: |
-          set -euo pipefail
-          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
-          # A slow build or a rerun must never supersede a newer backend.
-          git fetch origin master
-          if ! git diff --quiet "$GITHUB_SHA" origin/master -- backend/; then
-            echo "A newer backend is on master. Skipping this release."
-            exit 0
-          fi
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          parent=()
-          if git rev-parse --verify --quiet origin/backend-releases >/dev/null; then
-            parent=(-p origin/backend-releases)
-          fi
-          blob=$(printf 'backendDigest: %s\n' "$DIGEST" | git hash-object -w --stdin)
-          tree=$(printf '100644 blob %s\tvalues.yaml\n' "$blob" | git mktree)
-          release=$(git commit-tree "$tree" "${parent[@]}" -m "chore(backend): release $GITHUB_SHA")
-          git push origin "$release:refs/heads/backend-releases"
