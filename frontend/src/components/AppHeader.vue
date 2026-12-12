@@ -1,125 +1,248 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, Coins, LogOut, Settings } from 'lucide-vue-next'
+import { computed, ref, onMounted } from 'vue'
+import {
+  ExternalLink,
+  Bell,
+  Coins,
+  Settings,
+  LogOut,
+  LayoutDashboard,
+  Users,
+  Radio,
+  Trophy,
+  Link2,
+} from 'lucide-vue-next'
 import { useAuthStore } from '@/stores/auth'
 import { useHugsStore } from '@/stores/hugs'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { profileLink } from '@/lib/profileLink'
+import AppBrand from './AppBrand.vue'
+import SettingsDialog from '@/components/SettingsDialog.vue'
 import {
   DropdownMenu,
+  DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import SettingsDialog from '@/components/SettingsDialog.vue'
-
 const auth = useAuthStore()
 const hugs = useHugsStore()
-const route = useRoute()
-const router = useRouter()
-const settingsOpen = ref(false)
+const settings = ref(false)
+const classicUrl = import.meta.env.DEV
+  ? `http://${window.location.hostname}:3002/`
+  : 'https://old.xn--80ahmbjkfgik8g.xn--p1ai/'
+const userName = computed(() => auth.user?.display_name || auth.user?.username || '')
+const links = [
+  { to: '/dashboard', label: 'Главная', icon: LayoutDashboard },
+  { to: '/users', label: 'Люди', icon: Users },
+  { to: '/feed', label: 'Лента', icon: Radio },
+  { to: '/connections', label: 'Связи', icon: Link2 },
+  { to: '/leaderboard', label: 'Рейтинг', icon: Trophy },
+]
 
-const showBack = computed(() => !!route.meta.back)
-
-onMounted(() => {
-  hugs.fetchBalance()
-})
+onMounted(() => hugs.fetchBalance())
 </script>
-
 <template>
-  <div class="flex flex-1 items-center justify-between">
-    <!-- Mobile-only: back button or branding -->
-    <div class="relative flex items-center md:hidden" style="min-width: 160px; height: 32px">
-      <Transition name="header-swap">
-        <button
-          v-if="showBack"
-          key="back"
-          class="absolute inset-y-0 left-0 flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
-          @click="router.back()"
+  <header>
+    <div class="frame bar">
+      <AppBrand />
+      <nav aria-label="Разделы">
+        <RouterLink v-for="link in links" :key="link.to" :to="link.to"
+          ><component :is="link.icon" :size="19" />{{ link.label }}</RouterLink
         >
-          <ArrowLeft class="size-4" />
-          <span>Назад</span>
-        </button>
-        <div v-else key="brand" class="absolute inset-y-0 left-0 flex items-center gap-2">
-          <img src="/logo.webp" alt="PROD" class="size-8 shrink-0 rounded-lg object-contain" />
-          <span class="text-sm font-semibold text-foreground"
-            ><span class="font-bold">PROD</span>нимашки</span
-          >
-        </div>
-      </Transition>
-    </div>
-
-    <!-- Desktop: back button or empty spacer -->
-    <div class="hidden md:flex md:items-center">
-      <Transition name="header-swap">
-        <button
-          v-if="showBack"
-          key="back-desktop"
-          class="flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
-          @click="router.back()"
+      </nav>
+      <div class="tools">
+        <span class="wallet" title="Баланс"
+          ><Coins :size="17" />{{ hugs.balance?.amount ?? 0 }}</span
         >
-          <ArrowLeft class="size-4" />
-          <span>Назад</span>
-        </button>
-        <div v-else key="spacer" />
-      </Transition>
+        <RouterLink
+          class="bell"
+          to="/dashboard#inbox"
+          :aria-label="'Предложения обняться, ' + hugs.inboxCount"
+          ><Bell :size="21" /><i v-if="hugs.inboxCount"
+        /></RouterLink>
+        <DropdownMenu>
+          <DropdownMenuTrigger class="avatar" aria-label="Меню профиля">{{
+            userName.slice(0, 2).toUpperCase()
+          }}</DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem @select="settings = true"><Settings />Настройки</DropdownMenuItem>
+            <DropdownMenuItem as-child
+              ><RouterLink v-if="auth.user" :to="profileLink(auth.user.username, auth.user.id)"
+                >Мой профиль</RouterLink
+              ></DropdownMenuItem
+            >
+            <DropdownMenuItem v-if="auth.user?.role === 'admin'" as-child
+              ><RouterLink to="/admin">Админ-панель</RouterLink></DropdownMenuItem
+            >
+            <DropdownMenuItem as-child>
+              <a :href="classicUrl" target="_blank" rel="noopener noreferrer">
+                <ExternalLink />Старый дизайн
+              </a>
+            </DropdownMenuItem>
+            <DropdownMenuItem @select="auth.logout"><LogOut />Выйти</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
     </div>
-    <div class="flex items-center gap-3">
-      <Badge
-        variant="secondary"
-        class="gap-1.5 font-mono tabular-nums bg-prod-yellow/15 text-prod-yellow border-prod-yellow/20"
-      >
-        <Coins class="size-3.5" />
-        {{ hugs.balance?.amount ?? 0 }}
-      </Badge>
-
-      <DropdownMenu>
-        <DropdownMenuTrigger as-child>
-          <Button variant="ghost" size="icon" class="rounded-full">
-            <Avatar class="size-8">
-              <AvatarFallback class="text-xs">
-                {{ (auth.user?.display_name || auth.user?.username)?.slice(0, 2)?.toUpperCase() }}
-              </AvatarFallback>
-            </Avatar>
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" class="w-48">
-          <DropdownMenuLabel>{{ auth.user?.display_name || auth.user?.username }}</DropdownMenuLabel>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem @click="settingsOpen = true">
-            <Settings class="size-4" />
-            Настройки
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem @click="auth.logout()" class="text-destructive">
-            <LogOut class="size-4" />
-            Выйти
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-
-      <SettingsDialog v-model:open="settingsOpen" />
-    </div>
-  </div>
+  </header>
+  <SettingsDialog v-model:open="settings" />
 </template>
-
 <style scoped>
-.header-swap-enter-active,
-.header-swap-leave-active {
-  transition: all 0.2s ease;
+header {
+  border-bottom: 1px solid #ffffff14;
+}
+.bar {
+  height: 82px;
+  justify-content: space-between;
 }
 
-.header-swap-enter-from {
-  opacity: 0;
-  transform: translateX(-8px);
+nav {
+  gap: clamp(20px, 2.4vw, 36px);
+  font-size: 15px;
+  color: #b1b2b7;
+  font-weight: 540;
 }
+nav a {
+  position: relative;
+  padding: 12px 0;
+}
+nav svg {
+  display: none;
+}
+nav .router-link-active,
+nav a:hover,
+.tools a:hover {
+  color: var(--acid);
+}
+nav .router-link-active:after {
+  content: '';
+  position: absolute;
+  bottom: 2px;
+  left: 40%;
+  width: 20%;
+  height: 2px;
+  background: var(--acid);
+}
+.tools {
+  gap: 22px;
+}
+.wallet {
+  gap: 7px;
+  color: var(--acid);
+  font-weight: 630;
+  font-size: 17px;
+}
+.avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 39px;
+  height: 39px;
+  border-radius: 50%;
+  background: #dfd7ff;
+  color: #131316;
+  font-size: 15px;
+  font-weight: 700;
+}
+.bell {
+  position: relative;
+}
+.avatar i,
+.bell i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--acid);
+  box-shadow: 0 0 11px #dfff3759;
+}
+.bell i,
+.avatar i {
+  position: absolute;
+  top: 0;
+  right: 0;
+  outline: 2px solid #101112;
+}
+@media (max-width: 1050px) {
+  .tools {
+    gap: 14px;
+  }
+  .bar {
+    height: 72px;
+  }
+  nav {
+    gap: 15px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 919px) {
+  .bar {
+    height: 65px;
+  }
 
-.header-swap-leave-to {
-  opacity: 0;
-  transform: translateX(8px);
+  nav {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 64px;
+    min-height: 64px;
+    padding: 0 2vw;
+    padding-bottom: env(safe-area-inset-bottom);
+    background: #17181acc;
+    -webkit-backdrop-filter: blur(18px) saturate(125%);
+    backdrop-filter: blur(18px) saturate(125%);
+    border-top: 1px solid #ffffff1c;
+    box-shadow: 0 -12px 32px #00000026;
+    transform: translate3d(0, 0, 0);
+    contain: layout paint;
+    will-change: transform;
+    touch-action: manipulation;
+    z-index: 40;
+    justify-content: space-evenly;
+    gap: 2px;
+    font-size: 11px;
+  }
+  nav a {
+    display: grid;
+    justify-items: center;
+    gap: 5px;
+    flex: 1;
+  }
+  nav svg {
+    display: block;
+  }
+  nav .router-link-active:after {
+    display: none;
+  }
+}
+@media (max-width: 630px) {
+  .tools {
+    gap: 11px;
+  }
+  .wallet {
+    font-size: 14px;
+  }
+  .avatar {
+    width: 33px;
+    height: 33px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 400px) {
+  .tools {
+    gap: 9px;
+  }
+}
+.bar,
+nav,
+.tools,
+.wallet {
+  display: flex;
+  align-items: center;
+}
+@media (max-width: 919px) {
+  nav {
+    z-index: 40;
+  }
 }
 </style>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { RouterView, useRoute } from 'vue-router'
+import { ArrowLeft } from 'lucide-vue-next'
+import { RouterView, useRoute, useRouter } from 'vue-router'
 import { ensureAccessToken } from '@/lib/token'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
@@ -9,11 +10,8 @@ import { useOnlineStore } from '@/stores/online'
 import { useAnnouncementStore, type Announcement } from '@/stores/announcement'
 import { useWebSocket } from '@/composables/useWebSocket'
 import { hugCompletedToast } from '@/lib/utils'
-import { SidebarProvider, SidebarInset, SidebarTrigger } from '@/components/ui/sidebar'
 import { Toaster } from '@/components/ui/sonner'
-import AppSidebar from '@/components/AppSidebar.vue'
 import AppHeader from '@/components/AppHeader.vue'
-import AppBottomNav from '@/components/AppBottomNav.vue'
 import AnnouncementBanner from '@/components/AnnouncementBanner.vue'
 
 const auth = useAuthStore()
@@ -21,6 +19,11 @@ const hugsStore = useHugsStore()
 const onlineStore = useOnlineStore()
 const announcementStore = useAnnouncementStore()
 const route = useRoute()
+const router = useRouter()
+function goBack() {
+  if (window.history.state?.back) router.back()
+  else router.push('/dashboard')
+}
 const ws = useWebSocket()
 
 const authReady = ref(false)
@@ -188,20 +191,14 @@ onUnmounted(() => {
     <!-- Prevent layout flash while initial auth check is in progress -->
   </template>
   <template v-else-if="showLayout">
-    <SidebarProvider>
-      <AppSidebar />
-      <SidebarInset>
-        <header class="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-          <SidebarTrigger class="-ml-1 hidden md:inline-flex" />
-          <AppHeader />
-        </header>
-        <AnnouncementBanner />
-        <main class="flex-1 p-3 pb-24 sm:p-6 sm:pb-24 md:pb-6">
-          <RouterView />
-        </main>
-      </SidebarInset>
-      <AppBottomNav />
-    </SidebarProvider>
+    <AppHeader />
+    <AnnouncementBanner />
+    <main class="app-main">
+      <button v-if="route.meta.back" class="back-link" @click="goBack">
+        <ArrowLeft :size="17" /> Назад
+      </button>
+      <RouterView/>
+    </main>
   </template>
   <template v-else>
     <RouterView />

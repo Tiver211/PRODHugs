@@ -100,10 +100,10 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-3xl space-y-6">
-    <div>
-      <h1 class="text-2xl font-semibold tracking-tight">Рейтинг</h1>
-      <p class="text-muted-foreground">Топ пользователей и пар</p>
+  <div class="content-page space-y-6">
+    <div class="page-heading">
+      <h1>Рейтинг</h1>
+      <p class="text-muted-foreground">Кто обнимается чаще всех</p>
     </div>
 
     <Tabs :model-value="activeTab" @update:model-value="onTabChange">
@@ -126,12 +126,12 @@ onMounted(() => {
 
             <div
               v-else-if="hugsStore.leaderboard.length === 0"
-              class="py-12 text-center text-muted-foreground"
+              class="blank"
             >
               Пока нет данных
             </div>
 
-            <div v-else class="rounded-[10px] border border-[#75988e33]">
+            <div v-else class="list-panel">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -147,7 +147,7 @@ onMounted(() => {
                   <TableRow
                     v-for="(entry, index) in hugsStore.leaderboard"
                     :key="entry.user_id"
-                    class="cursor-pointer hover:bg-[#002D20]"
+                    tabindex="0" @keydown.enter="$router.push(profileLink(entry.username, entry.user_id))" class="cursor-pointer hover:bg-muted" :class="{ 'bg-primary/5': index === 0 }"
                     @click="$router.push(profileLink(entry.username, entry.user_id))"
                   >
                     <TableCell
@@ -158,12 +158,12 @@ onMounted(() => {
                     </TableCell>
                     <TableCell>
                       <div class="flex items-center gap-2">
-                        <Avatar class="size-6 sm:size-7">
+                        <Avatar class="size-8 sm:size-10">
                           <AvatarFallback class="text-[9px] sm:text-[10px]">
                             {{ (entry.display_name || entry.username).slice(0, 2).toUpperCase() }}
                           </AvatarFallback>
                         </Avatar>
-                        <div class="min-w-0">
+                        <div class="min-w-0 max-w-[35vw]">
                           <div class="flex items-center gap-1.5">
                             <span class="truncate text-xs font-medium sm:text-sm">{{
                               entry.display_name || entry.username
@@ -216,13 +216,13 @@ onMounted(() => {
 
             <div
               v-else-if="pairs.length === 0 && pairsLoaded"
-              class="py-12 text-center text-muted-foreground"
+              class="blank"
             >
               <p class="text-base font-medium">Пока нет пар</p>
-              <p class="mt-1 text-sm">Обнимайтесь, чтобы попасть в рейтинг</p>
+              <p class="mt-1 text-sm">Обнимитесь, чтобы попасть в рейтинг</p>
             </div>
 
-            <div v-else-if="pairs.length > 0" class="divide-y rounded-md border">
+            <div v-else-if="pairs.length > 0" class="list-panel divide-y">
               <div
                 v-for="(entry, idx) in pairs"
                 :key="`${entry.user_a_id}-${entry.user_b_id}`"

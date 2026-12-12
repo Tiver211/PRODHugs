@@ -226,16 +226,16 @@ async function savePassword() {
 
 <template>
   <Dialog v-model:open="open">
-    <DialogContent class="sm:max-w-md max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden">
+    <DialogContent class="sm:max-w-lg max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden">
       <DialogHeader>
         <DialogTitle>Настройки</DialogTitle>
-        <DialogDescription>Управление профилем и безопасностью</DialogDescription>
+        <DialogDescription>Профиль, Telegram и безопасность</DialogDescription>
       </DialogHeader>
 
-      <div class="-mx-4 flex-1 space-y-6 overflow-y-auto overscroll-contain px-4 pb-1">
+      <div class="-mx-4 flex-1 space-y-7 overflow-y-auto overscroll-contain px-4 pb-1">
         <!-- Profile section -->
         <div class="space-y-3">
-          <Label class="text-sm font-medium">Профиль</Label>
+          <Label class="text-base font-semibold text-primary">Профиль</Label>
           <div class="grid gap-1.5">
             <Label for="settings-display-name" class="text-xs text-muted-foreground"
               >Отображаемое имя</Label
@@ -290,14 +290,14 @@ async function savePassword() {
 
         <!-- Telegram section -->
         <div class="space-y-3">
-          <Label class="text-sm font-medium">Telegram уведомления</Label>
+          <Label class="text-base font-semibold text-primary">Уведомления в Telegram</Label>
 
           <!-- Linked state -->
           <div v-if="telegramLinked" class="space-y-2">
             <div
-              class="flex items-center gap-2 rounded-md border border-green-800/40 bg-green-950/30 px-3 py-2 text-sm"
+              class="flex items-center gap-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-sm"
             >
-              <Send class="size-4 text-green-400" />
+              <Send class="size-4 text-primary" />
               <span>Telegram привязан</span>
             </div>
             <Button
@@ -354,7 +354,7 @@ async function savePassword() {
 
         <!-- Password section -->
         <div class="space-y-3">
-          <Label class="text-sm font-medium">Смена пароля</Label>
+          <Label class="text-base font-semibold text-primary">Смена пароля</Label>
           <div class="grid gap-3">
             <div class="grid gap-1.5">
               <Label for="old-password" class="text-xs text-muted-foreground">Текущий пароль</Label>
@@ -435,7 +435,7 @@ async function savePassword() {
 
         <!-- Blocked users section -->
         <div class="space-y-3">
-          <Label class="text-sm font-medium">Заблокированные пользователи</Label>
+          <Label class="text-base font-semibold text-primary">Заблокированные пользователи</Label>
           <div v-if="loadingBlocked" class="py-4 text-center text-sm text-muted-foreground">
             Загрузка...
           </div>

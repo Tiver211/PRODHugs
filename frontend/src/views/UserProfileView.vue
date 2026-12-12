@@ -271,7 +271,7 @@ watch(routeKey, (next, prev) => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-2xl space-y-6">
+  <div class="content-page space-y-6">
     <div v-if="loading" class="space-y-4">
       <Skeleton class="h-40 w-full rounded-lg sm:h-32" />
       <div class="grid grid-cols-3 gap-2 sm:gap-4">
@@ -281,29 +281,29 @@ watch(routeKey, (next, prev) => {
       </div>
     </div>
 
-    <div v-else-if="error" class="py-12 text-center text-muted-foreground">{{ error }}</div>
+    <div v-else-if="error" class="blank">{{ error }}</div>
 
     <template v-else-if="profile">
       <!-- Profile header -->
-      <Card>
+      <Card class="bg-linear-to-br from-card via-card to-primary/10 sm:py-6">
         <CardContent class="p-4">
           <!-- Mobile: stacked layout -->
           <div
             class="flex flex-col items-center gap-3 text-center sm:flex-row sm:items-center sm:gap-5 sm:text-left"
           >
-            <Avatar class="size-16 sm:size-16">
-              <AvatarFallback class="text-lg">
+            <Avatar class="size-20 sm:size-24">
+              <AvatarFallback class="text-2xl">
                 {{ (profile.display_name || profile.username).slice(0, 2).toUpperCase() }}
               </AvatarFallback>
             </Avatar>
-            <div class="flex-1 space-y-1.5">
-              <h1 class="text-lg font-semibold sm:text-xl">
+            <div class="min-w-0 flex-1 space-y-2 wrap-anywhere">
+              <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">
                 {{ profile.display_name || profile.username }}
               </h1>
               <p v-if="profile.display_name" class="text-xs text-muted-foreground">
                 @{{ profile.username }}
               </p>
-              <div class="flex items-center justify-center gap-2 sm:justify-start">
+              <div class="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
                 <RankBadge :rank="profile.rank" />
                 <UserTag :tag="profile.tag" size="md" />
                 <span v-if="profile.special_tag" class="text-xs text-prod-yellow">
@@ -324,7 +324,7 @@ watch(routeKey, (next, prev) => {
               />
               <DropdownMenu>
                 <DropdownMenuTrigger as-child>
-                  <Button variant="ghost" size="icon-sm">
+                  <Button variant="ghost" size="icon-sm" aria-label="Действия с профилем">
                     <MoreHorizontal class="size-4" />
                   </Button>
                 </DropdownMenuTrigger>
@@ -388,9 +388,9 @@ watch(routeKey, (next, prev) => {
 
       <!-- Stats -->
       <div class="grid grid-cols-3 gap-2 sm:gap-4">
-        <div class="rounded-[10px] border bg-card p-2.5 sm:p-4">
+        <div class="rounded-2xl border bg-card p-2.5 sm:p-5">
           <p class="text-[11px] text-muted-foreground sm:text-xs">Всего</p>
-          <div class="mt-1 text-xl font-bold tabular-nums sm:text-2xl">
+          <div class="mt-2 text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl text-primary">
             {{ profile.total_hugs }}
           </div>
           <p
@@ -400,9 +400,9 @@ watch(routeKey, (next, prev) => {
             {{ profile.mutual_total }} из них с тобой
           </p>
         </div>
-        <div class="rounded-[10px] border bg-card p-2.5 sm:p-4">
-          <p class="text-[11px] text-muted-foreground sm:text-xs">Инициировано</p>
-          <div class="mt-1 text-xl font-bold tabular-nums sm:text-2xl">
+        <div class="rounded-2xl border bg-card p-2.5 sm:p-5">
+          <p class="text-[11px] text-muted-foreground sm:text-xs">Отправлено</p>
+          <div class="mt-2 text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl">
             {{ profile.hugs_given }}
           </div>
           <p
@@ -412,9 +412,9 @@ watch(routeKey, (next, prev) => {
             {{ profile.mutual_given }} из них тебе
           </p>
         </div>
-        <div class="rounded-[10px] border bg-card p-2.5 sm:p-4">
+        <div class="rounded-2xl border bg-card p-2.5 sm:p-5">
           <p class="text-[11px] text-muted-foreground sm:text-xs">Принято</p>
-          <div class="mt-1 text-xl font-bold tabular-nums sm:text-2xl">
+          <div class="mt-2 text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl">
             {{ profile.hugs_received }}
           </div>
           <p

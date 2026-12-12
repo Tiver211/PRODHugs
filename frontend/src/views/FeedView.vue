@@ -65,7 +65,7 @@ const chartLoading = ref(true)
 const chartConfig = {
   count: {
     label: 'Обнимашки',
-    color: '#ffdd2d',
+    color: '#e0ff37',
   },
 } satisfies ChartConfig
 
@@ -211,8 +211,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-2xl space-y-4 sm:space-y-6">
-    <div class="flex items-center justify-between gap-2">
+  <div class="content-page space-y-4 sm:space-y-6">
+    <div class="page-heading flex items-center justify-between gap-2">
       <div class="min-w-0">
         <h1 class="text-2xl font-semibold tracking-tight">Лента</h1>
         <p class="text-muted-foreground">Обнимашки в реальном времени</p>
@@ -226,19 +226,19 @@ onUnmounted(() => {
       >
         <Wifi v-if="ws.connected.value" class="size-3" />
         <WifiOff v-else class="size-3" />
-        <span class="hidden xs:inline">{{ ws.connected.value ? 'Подключено' : 'Отключено' }}</span>
+        <span class="hidden sm:inline">{{ ws.connected.value ? 'Подключено' : 'Отключено' }}</span>
       </Badge>
     </div>
 
     <!-- Activity chart — last 24 hours -->
-    <div class="rounded-md border p-3 sm:p-4">
+    <div class="surface p-4 sm:p-6">
       <div class="mb-3 flex items-center justify-between gap-2">
         <div class="min-w-0">
           <h2 class="text-base font-medium">Активность за 24 часа</h2>
           <p class="hidden text-xs text-muted-foreground sm:block">Обнимашки по часам</p>
         </div>
         <div v-if="!chartLoading && activity.length > 0" class="shrink-0 text-right">
-          <p class="text-lg font-semibold tabular-nums">{{ totalHugs24h }}</p>
+          <p class="text-3xl text-primary font-bold tabular-nums">{{ totalHugs24h }}</p>
           <p class="text-xs text-muted-foreground">всего</p>
         </div>
       </div>
@@ -299,10 +299,10 @@ onUnmounted(() => {
 
     <div
       v-else-if="feed.length === 0 && pendingCount === 0"
-      class="py-12 text-center text-muted-foreground sm:py-16"
+      class="blank"
     >
       <p class="text-base font-medium sm:text-lg">Пока нет обнимашек</p>
-      <p class="mt-1 text-sm">Будьте первыми!</p>
+      <p class="mt-1 text-sm">Отправь первую обнимашку другу.</p><RouterLink to="/users">Выбрать человека</RouterLink>
     </div>
 
     <div v-else class="relative">
@@ -318,7 +318,7 @@ onUnmounted(() => {
         </button>
       </Transition>
 
-      <div class="divide-y rounded-md border">
+      <div class="list-panel divide-y">
         <TransitionGroup name="feed">
           <div
             v-for="item in feed"
@@ -331,7 +331,7 @@ onUnmounted(() => {
             @animationend="newItemIds.delete(item.id)"
             @click="item.has_comment && canViewComment(item) ? openHugDetail(item.id) : undefined"
           >
-            <div class="min-w-0 flex-1 text-sm">
+            <div class="min-w-0 flex-1 wrap-anywhere text-sm sm:text-base">
               <RouterLink
                 :to="profileLink(item.giver_username, item.giver_id)"
                 class="font-medium hover:underline"

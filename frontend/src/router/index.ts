@@ -4,7 +4,18 @@ import { authApi } from '@/api/client'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
+  scrollBehavior(to, from, saved) {
+    if (to.hash === '#inbox') return { el: '#inbox', top: 16 }
+    if (saved) return saved
+    if (to.path !== from.path) return { top: 0 }
+  },
   routes: [
+    ...(import.meta.env.DEV
+      ? [
+          { path: '/lab/dashboard', redirect: '/dashboard' },
+          { path: '/lab', redirect: '/login' },
+        ]
+      : []),
     {
       path: '/login',
       name: 'login',

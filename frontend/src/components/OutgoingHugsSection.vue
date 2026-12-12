@@ -74,7 +74,7 @@ async function buySlot() {
 <template>
   <Card>
     <CardHeader class="pb-3">
-      <CardTitle class="flex items-center justify-between text-base">
+      <CardTitle class="flex flex-wrap items-center justify-between gap-2 text-base">
         <span>Исходящие обнимашки</span>
         <span class="text-xs font-normal text-muted-foreground tabular-nums">
           {{ outgoing.length }}/{{ slots.total_slots }} слотов
@@ -96,7 +96,7 @@ async function buySlot() {
         <!-- Filled slot -->
         <div v-if="slot.hug" class="flex items-center gap-2.5">
           <Heart class="size-3.5 shrink-0 text-prod-yellow" />
-          <div class="min-w-0 flex-1 text-sm">
+          <div class="min-w-0 flex-1 wrap-anywhere text-sm">
             <span class="text-muted-foreground">
               Ты {{ suggestVerb(auth.user?.gender) }} обняться
             </span>
@@ -113,7 +113,7 @@ async function buySlot() {
           <Button
             variant="ghost"
             size="sm"
-            class="size-7 shrink-0 p-0"
+            aria-label="Отменить приглашение" class="size-8 shrink-0 p-0"
             :disabled="cancellingId === slot.hug.id"
             @click="cancel(slot.hug.id)"
           >

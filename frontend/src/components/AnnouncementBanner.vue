@@ -24,7 +24,7 @@ function dismiss() {
     >
       <div
         v-if="store.active"
-        class="fixed inset-x-0 bottom-20 z-50 mx-auto w-[calc(100%-2rem)] max-w-sm md:bottom-6"
+        class="fixed inset-x-0 bottom-20 z-50 mx-auto w-[calc(100%-2rem)] max-w-sm min-[920px]:bottom-6"
       >
         <div
           class="relative rounded-xl border border-prod-yellow/30 bg-popover p-4 shadow-lg ring-1 ring-foreground/5"

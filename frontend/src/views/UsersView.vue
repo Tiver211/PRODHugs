@@ -242,24 +242,47 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-2xl space-y-6">
-    <div>
-      <h1 class="text-2xl font-semibold tracking-tight">Пользователи</h1>
-      <p class="text-muted-foreground">Обнимись с кем-нибудь</p>
+  <div class="content-page wide space-y-6">
+    <div class="page-heading">
+      <h1>Люди</h1>
+      <p class="text-muted-foreground">Найди друзей по имени или нику</p>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 min-w-0 rounded-2xl border bg-card px-4 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 flex-1">
+        <Search class="size-4 shrink-0 text-muted-foreground" />
+        <input
+          v-model="query"
+          type="text"
+          class="flex h-13 w-full min-w-0 bg-transparent py-1 text-base outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
+          placeholder="Имя или @ник" aria-label="Поиск людей"
+          maxlength="64"
+        />
+      </div>
+      <Button
+        variant="outline"
+        size="sm"
+        class="h-13 shrink-0 gap-2 rounded-2xl px-4" aria-label="Быстрые ответы" :aria-pressed="sortBySpeed"
+        :class="sortBySpeed ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/50 hover:bg-emerald-500/20' : ''"
+        @click="sortBySpeed = !sortBySpeed"
+      >
+        <Zap class="size-3.5" :class="sortBySpeed ? 'fill-emerald-500' : ''" />
+        <span class="hidden sm:inline">{{ sortBySpeed ? 'Сортировка: Быстрые' : 'Самые быстрые' }}</span>
+      </Button>
     </div>
 
     <OutgoingHugsSection />
 
     <div 
-      class="rounded-[10px] border p-4 flex items-center justify-between gap-4 transition-all duration-300"
+      class="rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-4 transition-all duration-300"
       :class="{
         'border-prod-yellow/30 bg-prod-yellow/5': isMeInTop3,
         'border-destructive/30 bg-destructive/5': isMeOutbid,
         'border-blue-500/30 bg-blue-500/5': isMeOnCooldown,
-        'border-muted bg-muted/5': !isMePromoted && !isMeOnCooldown
+        'border-border bg-card': !isMePromoted && !isMeOnCooldown
       }"
     >
-      <div class="space-y-1 flex-1">
+      <div class="space-y-1 flex-1 basis-48">
         <h3 class="text-sm font-semibold flex items-center gap-2 flex-wrap" :class="isMeInTop3 ? 'text-prod-yellow' : isMeOutbid ? 'text-destructive' : isMeOnCooldown ? 'text-blue-400' : ''">
           <div class="flex items-center gap-1.5">
             <template v-if="isMeOnCooldown">
@@ -268,7 +291,7 @@ onUnmounted(() => {
             </template>
             <template v-else>
               <Star class="size-4" :class="isMeInTop3 ? 'fill-prod-yellow text-prod-yellow' : ''" />
-              <span>{{ isMeInTop3 ? 'Ты в ТОПе!' : isMeOutbid ? 'Твою ставку перебили!' : 'Хочешь в ТОП?' }}</span>
+              <span>{{ isMeInTop3 ? 'Твой профиль в топе' : isMeOutbid ? 'Твою ставку перебили!' : 'VIP-места' }}</span>
             </template>
           </div>
 
@@ -284,7 +307,7 @@ onUnmounted(() => {
             Твой 24-часовой VIP-лимит исчерпан. Подожди 6 часов перед следующей ставкой.
           </template>
           <template v-else>
-            {{ isMeInTop3 ? 'Ты занимаешь VIP-место. Повысь ставку, чтобы подняться ещё выше.' : isMeOutbid ? 'Тебя вытеснили из Топ-3. Подними ставку, чтобы вернуться!' : 'Займи VIP-место, чтобы тебя видели первым!' }}
+            {{ isMeInTop3 ? 'Ты занимаешь VIP-место. Повысь ставку, чтобы подняться ещё выше.' : isMeOutbid ? 'Тебя вытеснили из Топ-3. Подними ставку, чтобы вернуться!' : 'Подними свой профиль в начало списка.' }}
           </template>
         </p>
       </div>
@@ -300,33 +323,10 @@ onUnmounted(() => {
       </Button>
     </div>
 
-    <div class="flex items-center gap-2">
-      <div class="flex items-center gap-2 rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 flex-1">
-        <Search class="size-4 shrink-0 text-muted-foreground" />
-        <input
-          v-model="query"
-          type="text"
-          class="flex h-9 w-full bg-transparent py-1 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
-          placeholder="Поиск по имени или @username"
-          maxlength="64"
-        />
-      </div>
-      <Button 
-        variant="outline" 
-        size="sm" 
-        class="h-9 shrink-0 gap-2"
-        :class="sortBySpeed ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/50 hover:bg-emerald-500/20' : ''"
-        @click="sortBySpeed = !sortBySpeed"
-      >
-        <Zap class="size-3.5" :class="sortBySpeed ? 'fill-emerald-500' : ''" />
-        <span class="hidden sm:inline">{{ sortBySpeed ? 'Сортировка: Быстрые' : 'Самые быстрые' }}</span>
-      </Button>
-    </div>
-
     <!-- ── VIP Slots (Top 3) ── -->
-    <div v-if="!query && !loading" class="space-y-2">
+    <div v-if="!query && !loading && sponsoredUsers.length" class="space-y-2">
       <p class="text-[10px] uppercase font-bold text-muted-foreground tracking-wider ml-1 text-prod-yellow">VIP-места</p>
-      <div class="grid gap-2">
+      <div class="grid gap-3 lg:grid-cols-2">
         <!-- Real promoted users -->
         <UserCard 
           v-for="user in sponsoredUsers" 
@@ -335,18 +335,6 @@ onUnmounted(() => {
           is-vip
         />
         
-        <!-- Placeholders if less than 3 -->
-        <div 
-          v-for="i in (3 - sponsoredUsers.length)" 
-          :key="'empty-' + i"
-          class="flex items-center justify-center rounded-[10px] border border-dashed border-muted-foreground/30 h-[66px] bg-muted/5 group cursor-pointer hover:border-prod-yellow/50 transition-colors"
-          @click="promotionOpen = true"
-        >
-          <div class="flex items-center gap-2 text-xs text-muted-foreground group-hover:text-prod-yellow transition-colors">
-            <Star class="size-3" />
-            <span>Свободный VIP-слот</span>
-          </div>
-        </div>
       </div>
     </div>
 
@@ -354,12 +342,12 @@ onUnmounted(() => {
       <Skeleton v-for="i in 5" :key="i" class="h-16 w-full rounded-lg" />
     </div>
 
-    <div v-else-if="users.length === 0" class="py-12 text-center text-muted-foreground">
-      Такого не нашли(
+    <div v-else-if="users.length === 0" class="blank">
+      Никого не нашли. Попробуй другой ник.
     </div>
 
     <div v-else class="space-y-2">
-      <TransitionGroup name="user-list" tag="div" class="space-y-2">
+      <TransitionGroup name="user-list" tag="div" class="grid gap-3 lg:grid-cols-2">
         <UserCard 
           v-for="user in mainListUsers" 
           :key="user.id" 

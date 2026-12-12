@@ -241,7 +241,7 @@ watch(
       :disabled="true"
       :size="size ?? 'default'"
       :variant="buttonVariant"
-      class="rounded-[21px]"
+      class="min-h-9 rounded-xl"
     >
       <Loader2 v-if="loading" class="size-4 animate-spin" />
       <Clock v-else-if="totalRemaining > 0" class="size-4" />
@@ -260,7 +260,7 @@ watch(
         @click="suggest()"
         :size="size ?? 'default'"
         :variant="buttonVariant"
-        class="rounded-l-[21px] rounded-r-none"
+        class="min-h-9 rounded-l-xl rounded-r-none"
       >
         <Heart class="size-4" />
         <span>Обняться</span>
@@ -270,7 +270,7 @@ watch(
           <Button
             :size="size ?? 'default'"
             :variant="buttonVariant"
-            class="rounded-l-none rounded-r-[21px] border-l border-background/20 px-1.5"
+            aria-label="Выбрать вид объятия или добавить комментарий" class="rounded-l-none rounded-r-xl border-l border-background/20 min-h-9 min-w-9 px-1.5"
           >
             <ChevronDown class="size-3.5" />
           </Button>

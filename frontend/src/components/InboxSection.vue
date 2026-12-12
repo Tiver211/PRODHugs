@@ -110,21 +110,21 @@ function onExplosionDone() {
     </CardHeader>
     <CardContent>
       <div v-if="inbox.length === 0" class="py-4 text-center text-sm text-muted-foreground">
-        Никто не хочет тебя обнять прямо сейчас(
+        Пока нет новых приглашений
       </div>
 
       <TransitionGroup v-else name="inbox" tag="div" class="space-y-2">
         <div
           v-for="item in inbox"
           :key="item.id"
-          class="flex items-center gap-3 rounded-lg border p-3"
+          class="flex flex-wrap items-center gap-3 rounded-2xl border p-3"
         >
           <Avatar class="size-9 shrink-0">
             <AvatarFallback class="text-xs">
               {{ initials(item.giver_display_name || item.giver_username) }}
             </AvatarFallback>
           </Avatar>
-          <div class="min-w-0 flex-1">
+          <div class="min-w-0 flex-1 basis-32 wrap-anywhere">
             <div class="text-sm">
               <RouterLink :to="profileLink(item.giver_username, item.giver_id)" class="font-medium hover:underline">
                 {{ item.giver_display_name || item.giver_username }}
@@ -143,11 +143,11 @@ function onExplosionDone() {
               {{ relativeTime(item.created_at) }}
             </span>
           </div>
-          <div class="flex shrink-0 gap-1.5">
+          <div class="ml-auto flex shrink-0 gap-1.5">
             <Button
               variant="yellow"
               size="sm"
-              class="rounded-[21px]"
+              class="min-h-9 rounded-xl"
               :disabled="acceptingId === item.id"
               @click="accept(item, $event)"
             >
@@ -156,7 +156,7 @@ function onExplosionDone() {
             <Button
               variant="ghost"
               size="sm"
-              class="rounded-[21px]"
+              class="min-h-9 rounded-xl"
               :disabled="decliningId === item.id"
               @click="decline(item)"
             >

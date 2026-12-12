@@ -25,7 +25,7 @@ interface Particle {
 const particles = ref<Particle[]>([])
 let doneTimer: ReturnType<typeof setTimeout> | null = null
 
-const COLORS = ['#ffdd2d', '#fff705', '#efc800', '#ffe566', '#ffd000']
+const COLORS = ['#e0ff37', '#eaff7c', '#bdde15', '#edff97', '#cfff00']
 
 function rand(min: number, max: number) {
   return min + Math.random() * (max - min)

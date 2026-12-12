@@ -64,15 +64,15 @@ const formatResponseTime = (seconds: number) => {
 
 <template>
   <div
-    class="flex items-center justify-between rounded-[10px] border p-3 transition-colors hover:bg-[#002D20]"
-    :class="{ 'border-prod-yellow/50 bg-prod-yellow/5': isVip }"
+    class="flex items-center justify-between flex-wrap gap-2 rounded-2xl border p-3 sm:p-4 transition-colors hover:border-primary/40 hover:bg-muted"
+    :class="{ 'border-prod-yellow/50 bg-prod-yellow/5': isVip, 'bg-card': !isVip }"
   >
     <RouterLink
       :to="profileLink(user.username, user.id)"
-      class="flex items-center gap-3 flex-1 min-w-0"
+      class="flex items-center gap-3 flex-1 basis-28 min-w-0"
     >
       <div class="shrink-0 grid grid-cols-1 grid-rows-1 items-end justify-items-end">
-        <Avatar class="size-9 col-start-1 row-start-1" :class="{ 'ring-2 ring-prod-yellow ring-offset-2 ring-offset-background': isVip }">
+        <Avatar class="size-11 col-start-1 row-start-1" :class="{ 'ring-2 ring-prod-yellow ring-offset-2 ring-offset-background': isVip }">
           <AvatarFallback class="text-xs">
             {{ (user.display_name || user.username).slice(0, 2).toUpperCase() }}
           </AvatarFallback>
@@ -84,7 +84,7 @@ const formatResponseTime = (seconds: number) => {
       </div>
       <div class="min-w-0">
         <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
-          <p class="text-sm font-medium truncate shrink">
+          <p class="text-base font-semibold truncate shrink">
             {{ user.display_name || user.username }}
           </p>
           <UserTag :tag="user.tag" class="shrink-0" />

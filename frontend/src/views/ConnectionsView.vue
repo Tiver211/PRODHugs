@@ -23,10 +23,10 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="mx-auto max-w-2xl space-y-4 sm:space-y-6">
-    <div>
-      <h1 class="text-2xl font-semibold tracking-tight">Связи</h1>
-      <p class="text-muted-foreground">Ваши ближайшие связи по близости</p>
+  <div class="content-page space-y-4 sm:space-y-6">
+    <div class="page-heading">
+      <h1>Связи</h1>
+      <p class="text-muted-foreground">С кем ты чаще всего обнимаешься</p>
     </div>
 
     <div v-if="loading" class="space-y-3">
@@ -35,20 +35,21 @@ onMounted(load)
 
     <div
       v-else-if="connections.length === 0"
-      class="py-12 text-center text-muted-foreground sm:py-16"
+      class="blank"
     >
       <p class="text-base font-medium sm:text-lg">Пока нет связей</p>
-      <p class="mt-1 text-sm">Обнимайтесь, чтобы укрепить близость</p>
+      <p class="mt-1 text-sm">Здесь появятся люди, с которыми ты обнимаешься.</p>
+      <RouterLink to="/users">Найти друзей</RouterLink>
     </div>
 
-    <div v-else class="divide-y rounded-md border">
+    <div v-else class="list-panel divide-y">
       <RouterLink
         v-for="conn in connections"
         :key="conn.user_id"
         :to="profileLink(conn.username, conn.user_id)"
         class="flex items-center gap-3 px-3 py-3 transition-colors hover:bg-muted/50 sm:px-4"
       >
-        <Avatar class="size-10 shrink-0">
+        <Avatar class="size-12 shrink-0">
           <AvatarFallback class="text-xs">
             {{ (conn.display_name || conn.username).slice(0, 2).toUpperCase() }}
           </AvatarFallback>

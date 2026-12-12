@@ -2,17 +2,22 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useTicker } from '@/composables/useTicker'
 import {
-  Heart,
-  ArrowUp,
-  ArrowDown,
+  ArrowDownLeft,
+  ArrowUpRight,
+  ArrowRight,
   Gift,
-  Coins,
-  Users,
-  Trophy,
-  Newspaper,
-  MessageSquare,
-  Flame,
+  Heart,
+  History,
+  Search,
+  Zap,
+  ChevronLeft,
+  ChevronRight,
+  MessageCircle,
+  Check,
 } from 'lucide-vue-next'
+import { gsap } from 'gsap'
+import { useOnlineStore } from '@/stores/online'
+import heart from '@/assets/chrome-heart.webp'
 import { toast } from 'vue-sonner'
 import { RouterLink } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -21,18 +26,12 @@ import {
   type DailyRewardResponse,
   type DailyRewardStatus,
   type UserProfile,
+  type SearchUser,
   type TopStreakEntry,
 } from '@/stores/hugs'
 import { formatRemainingTime } from '@/lib/utils'
 import { profileLink } from '@/lib/profileLink'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
-import { Separator } from '@/components/ui/separator'
-import RankBadge from '@/components/RankBadge.vue'
-import StreakBadge from '@/components/StreakBadge.vue'
-import { Progress } from '@/components/ui/progress'
-import { Skeleton } from '@/components/ui/skeleton'
-import { plural, hugVerb } from '@/lib/utils'
+import { plural, hugFeedPhrase } from '@/lib/utils'
 import InboxSection from '@/components/InboxSection.vue'
 import HugDetailModal from '@/components/HugDetailModal.vue'
 
@@ -110,8 +109,6 @@ function getRankProgress(totalHugs: number) {
 }
 
 onMounted(async () => {
-  // Fetch balance, inbox, outgoing in parallel
-  const balancePromise = hugs.fetchBalance()
   const inboxPromise = hugs.fetchInbox()
   const outgoingPromise = hugs.fetchOutgoing()
   // Daily-reward status is fire-and-forget — it updates the button label and
@@ -127,15 +124,24 @@ onMounted(async () => {
     historyPromise = hugs.getHugHistory()
   }
 
-  await balancePromise
-
-  const [p] = await Promise.all([profilePromise, historyPromise, inboxPromise, outgoingPromise])
+  const results = await Promise.allSettled([
+    profilePromise,
+    historyPromise,
+    inboxPromise,
+    outgoingPromise,
+  ])
   if (unmounted) return
-  if (p) profile.value = p
+  if (results[0].status === 'fulfilled' && results[0].value) profile.value = results[0].value
+  if (results.some((result) => result.status === 'rejected')) {
+    toast.error('Не удалось загрузить часть данных. Обнови страницу.')
+  }
 
-  hugs.getTopStreaks().catch(() => [] as TopStreakEntry[]).then((data) => {
-    if (!unmounted) topStreaks.value = data
-  })
+  hugs
+    .getTopStreaks()
+    .catch(() => [] as TopStreakEntry[])
+    .then((data) => {
+      if (!unmounted) topStreaks.value = data
+    })
 
   loading.value = false
 })
@@ -172,7 +178,9 @@ async function claimDaily() {
     if (dailyResult.value.already_claimed) {
       toast.info('Вы уже получили награду сегодня')
     } else {
-      toast.success(`Получено +${plural(dailyResult.value.amount, 'обниманя', 'обнимани', 'обнимань')}!`)
+      toast.success(
+        `Получено +${plural(dailyResult.value.amount, 'обниманя', 'обнимани', 'обнимань')}!`,
+      )
     }
     // Pull a fresh status so the button locks and the countdown begins.
     refreshDailyStatus()
@@ -184,263 +192,753 @@ async function claimDaily() {
   }
 }
 
-const rankInfo = () => getRankProgress(profile.value?.total_hugs ?? 0)
+const rank = computed(() => getRankProgress(profile.value?.total_hugs ?? 0))
+const online = useOnlineStore()
+
+const root = ref<HTMLElement>()
+const people = ref<SearchUser[]>([])
+const index = ref(0)
+const person = computed(() => people.value[index.value])
+const userName = computed(() => auth.user?.display_name || auth.user?.username || '')
+function next(step: number) {
+  index.value = (index.value + step + people.value.length) % people.value.length
+}
+let motion: ReturnType<typeof gsap.matchMedia>
+onMounted(() => {
+  hugs
+    .searchUsers('', 12)
+    .then((list: SearchUser[]) => {
+      people.value = list.filter((p) => p.id !== auth.user?.id)
+    })
+    .catch(() => {
+      people.value = []
+    })
+  motion = gsap.matchMedia()
+  motion.add(
+    '(prefers-reduced-motion: no-preference)',
+    () => {
+      gsap.from('.metal', {
+        opacity: 0,
+        scale: 0.75,
+        rotate: -22,
+        duration: 0.85,
+        ease: 'back.out(1.45)',
+      })
+      gsap.from('.tile', { y: 15, opacity: 0, stagger: 0.065, duration: 0.45, ease: 'power2.out' })
+      gsap.to('.metal img', {
+        y: -10,
+        rotate: 4,
+        repeat: -1,
+        yoyo: true,
+        ease: 'sine.inOut',
+        duration: 3.3,
+      })
+    },
+    root.value,
+  )
+})
+onUnmounted(() => motion?.revert())
 </script>
-
 <template>
-  <div class="mx-auto max-w-4xl space-y-6">
-    <div>
-      <h1 class="text-2xl font-semibold tracking-tight">
-        Привет, <span class="text-prod-yellow">{{ auth.user?.display_name || auth.user?.username }}</span>
-      </h1>
-      <p class="text-muted-foreground">Твоя панель управления обнимашками</p>
-    </div>
-
-    <!-- Stats -->
-    <div class="grid gap-4 sm:grid-cols-3">
-      <Card v-if="!loading">
-        <CardHeader class="flex flex-row items-center justify-between pb-2">
-          <CardDescription>Всего обнимашек</CardDescription>
-          <Heart class="size-4 text-prod-yellow" />
-        </CardHeader>
-        <CardContent>
-          <div class="text-2xl font-bold">{{ profile?.total_hugs ?? 0 }}</div>
-        </CardContent>
-      </Card>
-      <Card v-if="!loading">
-        <CardHeader class="flex flex-row items-center justify-between pb-2">
-          <CardDescription>Инициировано</CardDescription>
-          <ArrowUp class="size-4 text-muted-foreground" />
-        </CardHeader>
-        <CardContent>
-          <div class="text-2xl font-bold">{{ profile?.hugs_given ?? 0 }}</div>
-        </CardContent>
-      </Card>
-      <Card v-if="!loading">
-        <CardHeader class="flex flex-row items-center justify-between pb-2">
-          <CardDescription>Принято</CardDescription>
-          <ArrowDown class="size-4 text-muted-foreground" />
-        </CardHeader>
-        <CardContent>
-          <div class="text-2xl font-bold">{{ profile?.hugs_received ?? 0 }}</div>
-        </CardContent>
-      </Card>
-      <template v-if="loading">
-        <Card v-for="i in 3" :key="i">
-          <CardHeader class="pb-2"><Skeleton class="h-4 w-24" /></CardHeader>
-          <CardContent><Skeleton class="h-8 w-16" /></CardContent>
-        </Card>
-      </template>
-    </div>
-
-    <div class="grid gap-4 md:grid-cols-2">
-      <!-- Rank & Progress -->
-      <Card>
-        <CardHeader>
-          <CardTitle class="text-base">Ваш ранг</CardTitle>
-        </CardHeader>
-        <CardContent class="space-y-4">
-          <div class="flex items-center gap-3">
-            <RankBadge :rank="profile?.rank ?? 'Новичок'" />
-            <div class="flex items-center gap-1.5 text-sm text-muted-foreground">
-              <Coins class="size-3.5" />
-              {{ plural(hugs.balance?.amount ?? 0, 'обниманя', 'обнимани', 'обнимань') }}
-            </div>
-          </div>
-          <div v-if="rankInfo().nextRank" class="space-y-2">
-            <div class="flex justify-between text-xs text-muted-foreground">
-              <span>{{ profile?.rank }}</span>
-              <span>{{ rankInfo().nextRank }}</span>
-            </div>
-            <Progress :model-value="rankInfo().progress" class="h-2" />
-            <p class="text-xs text-muted-foreground">
-              Ещё
-              {{ plural(rankInfo().needed, 'обнимашка', 'обнимашки', 'обнимашек') }} до следующего
-              ранга
-            </p>
-          </div>
-          <p v-else class="text-xs text-muted-foreground">Максимальный ранг достигнут</p>
-        </CardContent>
-      </Card>
-
-      <!-- Daily reward -->
-      <Card>
-        <CardHeader>
-          <CardTitle class="text-base">Ежедневная награда</CardTitle>
-          <CardDescription
-            >Заходите каждый день для бонуса. Серия увеличивает награду.</CardDescription
-          >
-        </CardHeader>
-        <CardContent class="flex flex-1 flex-col justify-end space-y-3">
-          <div v-if="dailyAlreadyClaimed" class="text-sm space-y-0.5">
-            <p class="text-muted-foreground">
-              Награда уже получена. Серия: {{ dailyStreakDays }} дн.
-            </p>
-            <p v-if="dailyNextClaimText" class="text-xs text-muted-foreground">
-              Следующая через
-              <span class="font-mono tabular-nums">{{ dailyNextClaimText }}</span>
-            </p>
-          </div>
-          <div v-else-if="dailyResult" class="text-sm">
-            <p class="text-prod-yellow">
-              +{{ plural(dailyResult.amount, 'обниманя', 'обнимани', 'обнимань') }}! Серия:
-              {{ dailyResult.streak_days }} дн.
-            </p>
-          </div>
-          <Button
-            @click="claimDaily"
-            :disabled="claimingDaily || dailyAlreadyClaimed"
-            variant="yellow"
-            class="w-full rounded-[21px]"
-          >
-            <Gift class="size-4" />
-            {{
-              dailyAlreadyClaimed
-                ? 'Награда уже получена'
-                : claimingDaily
-                  ? 'Загрузка...'
-                  : 'Забрать награду'
-            }}
-          </Button>
-        </CardContent>
-      </Card>
-
-      <!-- Active streaks -->
-      <Card class="md:col-span-2">
-        <CardHeader>
-          <CardTitle class="flex items-center gap-2 text-base">
-            <Flame class="size-4 text-prod-yellow" />
-            Активные серии
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p v-if="topStreaks.length === 0" class="text-sm text-muted-foreground">
-            Нет активных серий
-          </p>
-          <div v-else class="space-y-2">
-            <RouterLink
-              v-for="entry in topStreaks"
-              :key="entry.user_id"
-              :to="profileLink(entry.username, entry.user_id)"
-              class="flex items-center justify-between rounded-md px-2 py-1.5 transition-colors hover:bg-muted/50"
-            >
-              <span class="text-sm font-medium">
-                {{ entry.display_name || entry.username }}
-              </span>
-              <StreakBadge
-                v-if="entry.tier_key"
-                :tier-key="entry.tier_key"
-                :tier-name="entry.tier_name"
-                :streak-days="entry.current_streak"
-              />
-              <span v-else class="text-sm tabular-nums text-muted-foreground">
-                {{ plural(entry.current_streak, 'день', 'дня', 'дней') }}
-              </span>
-            </RouterLink>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-
-    <!-- Inbox section -->
-    <InboxSection />
-
-    <!-- Hug history -->
-    <Card>
-      <CardHeader>
-        <CardTitle class="text-base">История обнимашек</CardTitle>
-        <CardDescription>Последние обнимашки</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div v-if="loading" class="space-y-3">
-          <Skeleton v-for="i in 3" :key="i" class="h-8 w-full rounded" />
+  <div ref="root" class="frame dashboard">
+    <section class="lead">
+      <div class="intro">
+        <p class="hello">
+          Привет, <b>{{ userName }}</b>
+        </p>
+        <h1 class="max-w-5xl">Кого сегодня<br /><em>обнимем?</em></h1>
+        <div class="actions">
+          <RouterLink class="primary" to="/users"><Search :size="19" />Найти человека</RouterLink>
+          <RouterLink class="secondary" to="/feed">В ленту<ArrowUpRight :size="18" /></RouterLink>
         </div>
-        <div
-          v-else-if="hugs.history.length === 0"
-          class="py-6 text-center text-sm text-muted-foreground"
-        >
-          Пока нет обнимашек
+      </div>
+      <div class="art" aria-hidden="true">
+        <div class="orbit" />
+        <div class="metal"><img :src="heart" alt="" width="800" height="660" /></div>
+        <svg viewBox="0 0 510 350" class="lines">
+          <path
+            d="M42 232C-22 360 391 205 465 125"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          />
+          <path
+            d="M77 81q0 32 30 32-30 0-30 32 0-32-30-32 30 0 30-32M426 224q0 43 40 43-40 0-40 43 0-43-40-43 40 0 40-43M458 203q0 16 15 16-15 0-15 16 0-16-15-16 15 0 15-16"
+            fill="currentColor"
+          />
+        </svg>
+      </div>
+    </section>
+    <section class="tiles grid grid-flow-dense">
+      <article class="tile numbers">
+        <div class="title">
+          <h2>Твои обнимашки</h2>
+          <Heart :size="21" fill="currentColor" />
         </div>
-        <div v-else class="max-h-96 space-y-1 overflow-y-auto">
-          <div v-for="(hug, i) in hugs.history" :key="hug.id">
-            <Separator v-if="i > 0" class="my-1" />
-            <div
-              class="flex items-center justify-between py-2"
-              :class="{ 'cursor-pointer rounded-md transition-colors hover:bg-muted/50': hug.has_comment }"
-              @click="hug.has_comment ? openHugDetail(hug.id) : undefined"
-            >
-              <div class="flex items-center gap-2 text-sm">
-                <ArrowUp
-                  v-if="hug.giver_id === auth.user?.id"
-                  class="size-3.5 text-muted-foreground"
-                />
-                <ArrowDown v-else class="size-3.5 text-muted-foreground" />
-                <span v-if="hug.giver_id === auth.user?.id" class="text-muted-foreground">
-                  Ты {{ hugVerb(auth.user?.gender) }}
-                  <RouterLink
-                    :to="profileLink(hug.receiver_username, hug.receiver_id)"
-                    class="font-medium text-foreground hover:underline"
-                    @click.stop
-                    >{{ hug.receiver_display_name || hug.receiver_username }}</RouterLink
-                  >
-                </span>
-                <span v-else class="text-muted-foreground">
-                  <RouterLink
-                    :to="profileLink(hug.giver_username, hug.giver_id)"
-                    class="font-medium text-foreground hover:underline"
-                    @click.stop
-                    >{{ hug.giver_display_name || hug.giver_username }}</RouterLink
-                  >
-                  {{ hugVerb(hug.giver_gender) }} тебя
-                </span>
-                <MessageSquare v-if="hug.has_comment" class="size-3 text-prod-yellow" />
+        <div class="totals">
+          <div>
+            <strong>{{ profile?.total_hugs ?? '–' }}</strong>Всего
+          </div>
+          <div>
+            <strong>{{ profile?.hugs_given ?? '–' }}<ArrowUpRight /></strong>Отправлено
+          </div>
+          <div>
+            <strong>{{ profile?.hugs_received ?? '–' }}<ArrowDownLeft /></strong>Принято
+          </div>
+        </div>
+      </article>
+      <article class="tile rank">
+        <div class="title">
+          <h2>Твой ранг</h2>
+          <Zap :size="21" />
+        </div>
+        <strong>{{ profile?.rank || '—' }}</strong>
+        <progress v-if="profile" :value="rank.progress" max="100" aria-label="Прогресс ранга" />
+        <small v-if="profile && rank.nextRank">До «{{ rank.nextRank }}» ещё {{ rank.needed }}</small
+        ><small v-else-if="profile">Максимальный ранг</small>
+      </article>
+      <article class="tile reward">
+        <div class="title">
+          <h2>Бонус дня</h2>
+          <Gift :size="22" />
+        </div>
+        <p>
+          {{
+            dailyAlreadyClaimed
+              ? 'Следующий через ' + (dailyNextClaimText || '…')
+              : dailyStreakDays
+                ? 'Серия — ' + plural(dailyStreakDays, 'день', 'дня', 'дней')
+                : 'Начни серию сегодня'
+          }}
+        </p>
+        <button :disabled="dailyAlreadyClaimed || claimingDaily" @click="claimDaily">
+          <Check v-if="dailyAlreadyClaimed" :size="18" />{{
+            dailyAlreadyClaimed ? 'Получено' : claimingDaily ? 'Загрузка…' : 'Забрать бонус'
+          }}<ArrowRight v-if="!dailyAlreadyClaimed" :size="18" />
+        </button>
+      </article>
+    </section>
+    <div class="activity grid grid-flow-dense">
+      <div class="column">
+        <section id="inbox" class="incoming">
+          <InboxSection />
+          <article v-if="person" class="tile meet">
+            <div class="title">
+              <h2>Кого ещё обнять</h2>
+              <div v-if="people.length > 1" class="arrows">
+                <button aria-label="Назад" @click="next(-1)"><ChevronLeft /></button>
+                <button aria-label="Дальше" @click="next(1)"><ChevronRight /></button>
               </div>
-              <span class="text-xs text-muted-foreground tabular-nums">
-                {{ formatDate(hug.created_at) }}
-              </span>
             </div>
-          </div>
+            <RouterLink
+              :key="person.id"
+              :to="profileLink(person.username, person.id)"
+              class="candidate"
+            >
+              <span class="avatar"
+                >{{ person.username.slice(0, 2).toUpperCase()
+                }}<i v-if="online.isOnline(person.id)"
+              /></span>
+              <b>{{ person.display_name || person.username }}</b><ArrowUpRight :size="20"
+            /></RouterLink>
+          </article>
+        </section>
+      </div>
+      <section class="tile records">
+        <div class="title">
+          <h2>История обнимашек</h2>
+          <History :size="21" />
         </div>
-      </CardContent>
-    </Card>
-
-    <!-- Quick links -->
-    <div class="grid gap-4 sm:grid-cols-3">
-      <RouterLink to="/users">
-        <Card class="h-full transition-colors hover:bg-[#002D20]">
-          <CardHeader class="flex flex-row items-center gap-3">
-            <Users class="size-5 text-prod-yellow" />
-            <div>
-              <CardTitle class="text-sm">Пользователи</CardTitle>
-              <CardDescription>Найти и обнять</CardDescription>
-            </div>
-          </CardHeader>
-        </Card>
-      </RouterLink>
-      <RouterLink to="/feed">
-        <Card class="h-full transition-colors hover:bg-[#002D20]">
-          <CardHeader class="flex flex-row items-center gap-3">
-            <Newspaper class="size-5 text-prod-yellow" />
-            <div>
-              <CardTitle class="text-sm">Лента</CardTitle>
-              <CardDescription>Обнимашки в реальном времени</CardDescription>
-            </div>
-          </CardHeader>
-        </Card>
-      </RouterLink>
-      <RouterLink to="/leaderboard">
-        <Card class="h-full transition-colors hover:bg-[#002D20]">
-          <CardHeader class="flex flex-row items-center gap-3">
-            <Trophy class="size-5 text-prod-yellow" />
-            <div>
-              <CardTitle class="text-sm">Рейтинг</CardTitle>
-              <CardDescription>Топ пользователей</CardDescription>
-            </div>
-          </CardHeader>
-        </Card>
-      </RouterLink>
+        <div v-if="!hugs.history.length" class="empty">
+          <img :src="heart" width="65" alt="" />
+          <p>{{ loading ? 'Загружаем…' : 'Здесь появятся твои объятия' }}</p>
+          <RouterLink to="/users">Найти друзей <ArrowUpRight :size="16" /></RouterLink>
+        </div>
+        <div v-for="hug in hugs.history" :key="hug.id" class="row">
+          <template v-if="hug.giver_id === auth.user?.id"
+            ><ArrowUpRight />
+            <span
+              >Ты {{ hugFeedPhrase(auth.user?.gender, hug.hug_type) }}
+              <RouterLink :to="profileLink(hug.receiver_username, hug.receiver_id)">{{
+                hug.receiver_display_name || hug.receiver_username
+              }}</RouterLink></span
+            ></template
+          >
+          <template v-else
+            ><ArrowDownLeft /><span
+              ><RouterLink :to="profileLink(hug.giver_username, hug.giver_id)">{{
+                hug.giver_display_name || hug.giver_username
+              }}</RouterLink>
+              {{ hugFeedPhrase(hug.giver_gender, hug.hug_type) }} тебя</span
+            ></template
+          >
+          <button
+            v-if="hug.has_comment"
+            aria-label="Прочитать комментарий"
+            @click="openHugDetail(hug.id)"
+          >
+            <MessageCircle :size="18" /></button
+          ><small>{{ formatDate(hug.created_at) }}</small>
+        </div>
+      </section>
     </div>
-
-    <HugDetailModal v-model:open="showDetail" :hug-id="detailHugId" />
+    <div v-if="topStreaks.length" class="streaks" aria-label="Активные серии">
+      <strong>Серии</strong>
+      <RouterLink
+        v-for="entry in topStreaks"
+        :key="entry.user_id"
+        :to="profileLink(entry.username, entry.user_id)"
+        ><Zap :size="16" />{{ entry.display_name || entry.username }} ·
+        {{ entry.current_streak }} дн.</RouterLink
+      >
+    </div>
   </div>
+  <HugDetailModal v-model:open="showDetail" :hug-id="detailHugId" />
 </template>
+<style scoped>
+.hello,
+.actions,
+.actions a,
+.title,
+.totals,
+.totals strong,
+.reward button,
+.candidate,
+.arrows,
+.row,
+.streaks,
+.empty a,
+.streaks a {
+  display: flex;
+  align-items: center;
+}
+.row a:hover,
+.secondary:hover,
+.arrows button:hover {
+  color: var(--acid);
+}
+.avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 39px;
+  height: 39px;
+  border-radius: 50%;
+  background: #dfd7ff;
+  color: #131316;
+  font-size: 15px;
+  font-weight: 700;
+}
+.avatar i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--acid);
+  box-shadow: 0 0 11px #dfff3759;
+}
+.avatar i {
+  position: absolute;
+  top: 0;
+  right: 0;
+  outline: 2px solid #101112;
+}
+.lead {
+  display: grid;
+  grid-template-columns: 55% 45%;
+  position: relative;
+  align-items: center;
+  padding: clamp(36px, 4.6vw, 72px) 0;
+}
+.intro {
+  z-index: 1;
+  min-width: 0;
+}
+.hello {
+  gap: 5px;
+  font-size: 17px;
+  color: #b5b7bc;
+  line-height: 1.3;
+}
+.hello b {
+  color: #fff;
+  font-weight: 560;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 65%;
+}
+.hello i {
+  margin-right: 6px;
+  flex-shrink: 0;
+}
+h1 {
+  font-size: clamp(60px, 6.65vw, 92px);
+  font-weight: 770;
+  line-height: 0.98;
+  letter-spacing: -0.055em;
+  margin: 23px 0 32px;
+}
+em {
+  color: var(--acid);
+  font-style: normal;
+}
+.actions {
+  gap: 26px;
+  font-size: 16px;
+  font-weight: 620;
+}
+.actions a,
+.reward button,
+.empty a {
+  gap: 10px;
+  justify-content: center;
+  transition:
+    transform 0.24s,
+    color 0.24s,
+    background 0.24s;
+}
+.primary {
+  border-radius: 14px;
+  background: var(--acid);
+  color: #101112;
+  padding: 16px 23px;
+}
+.primary:hover,
+.reward button:not(:disabled):hover {
+  transform: translateY(-3px);
+  background: #f7ffd1;
+  color: #141414;
+}
+.art {
+  position: absolute;
+  right: 0;
+  width: 45%;
+  height: 100%;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  color: var(--acid);
+}
+.art:before {
+  content: '';
+  position: absolute;
+  inset: 0 -17%;
+  z-index: -1;
+  background:
+    linear-gradient(90deg, #ffffff12 1px, transparent 1px) center/43px 43px,
+    linear-gradient(#ffffff12 1px, transparent 1px) center/43px 43px,
+    radial-gradient(closest-side, #d3fc3522, transparent);
+  mask-image: radial-gradient(ellipse, #000 38%, transparent 73%);
+}
+.lines,
+.orbit,
+.metal {
+  position: absolute;
+  width: 100%;
+  aspect-ratio: 510/350;
+}
+.orbit {
+  width: 91%;
+  aspect-ratio: 4.3;
+  transform: rotate(-20deg);
+  border: 1.5px solid #e0ff3799;
+  border-radius: 100%;
+}
+.metal {
+  width: 65%;
+  aspect-ratio: auto;
+  transform: rotate(12deg);
+  filter: drop-shadow(6px 21px 20px #0008);
+}
+.metal img {
+  width: 100%;
+  height: auto;
+  transition: scale 0.55s;
+}
+.art:hover img {
+  scale: 1.055;
+}
+.tiles,
+.activity {
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+}
+.tile,
+.incoming :deep([data-slot='card']) {
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 23px;
+  padding: clamp(19px, 2vw, 30px);
+  box-shadow: none;
+  min-width: 0;
+  transition: border-color 0.25s;
+}
+.tile:hover {
+  border-color: #494a4d;
+}
+.tiles .tile {
+  min-height: 194px;
+  grid-column: span 3;
+}
+.tiles .numbers,
+.column,
+.records {
+  grid-column: span 6;
+}
+.title {
+  justify-content: space-between;
+  gap: 8px;
+}
+.title > svg,
+.row > svg,
+.streaks svg {
+  color: var(--acid);
+  flex-shrink: 0;
+}
+h2,
+.incoming :deep([data-slot='card-title']) {
+  font-size: clamp(17px, 1.42vw, 21px);
+  line-height: 1.2;
+  font-weight: 620;
+  letter-spacing: -0.022em;
+}
+.totals {
+  margin-top: auto;
+  gap: 14px;
+  justify-content: space-between;
+}
+.totals > div {
+  min-width: 0;
+  flex: 1;
+  container-type: inline-size;
+  color: #adaeb4;
+  font-size: 14px;
+}
+.totals strong {
+  color: white;
+  font-size: clamp(22px, 31cqw, 56px);
+  letter-spacing: -0.055em;
+  line-height: 1.15;
+  gap: 5px;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.totals svg {
+  width: 18px;
+  color: #aaabb1;
+}
+.totals > div:first-child strong {
+  color: var(--acid);
+}
+.rank strong {
+  margin-top: auto;
+  padding-top: 20px;
+  letter-spacing: -0.022em;
+  font-size: clamp(20px, 1.85vw, 26px);
+  font-weight: 620;
+  line-height: 1.08;
+  overflow-wrap: anywhere;
+}
+progress {
+  width: 100%;
+  appearance: none;
+  border: 0;
+  height: 6px;
+  margin: 17px 0 10px;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #393b3e;
+  color: var(--acid);
+}
+progress::-webkit-progress-bar {
+  background: #393b3e;
+}
+progress::-webkit-progress-value {
+  background: var(--acid);
+}
+progress::-moz-progress-bar {
+  background: var(--acid);
+}
+small,
+.reward p,
+.row,
+.empty,
+.streaks {
+  font-size: 14px;
+  color: #b0b1b7;
+}
+.reward {
+  background: var(--acid);
+  color: #101112;
+  border-color: transparent;
+}
+.reward svg,
+.reward p {
+  color: inherit;
+}
+.reward p {
+  margin: 10px 0 17px;
+}
+.reward button {
+  margin-top: auto;
+  color: white;
+  background: #121314;
+  border-radius: 11px;
+  width: 100%;
+  min-height: 44px;
+  font-weight: 580;
+  font-size: 15px;
+}
+.reward button:disabled {
+  background: #1113;
+  color: #121314;
+}
+.activity {
+  margin-top: 16px;
+  align-items: stretch;
+}
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.incoming {
+  display: grid;
+  gap: 16px;
+  scroll-margin-top: 16px;
+  min-width: 0;
+  align-content: start;
+}
+.incoming :deep([data-slot='card-header']),
+.incoming :deep([data-slot='card-content']) {
+  padding: 0;
+}
+.incoming :deep([data-slot='card-content'] > .text-center) {
+  text-align: left;
+  padding: 0.6rem 0;
+}
+.candidate {
+  gap: 12px;
+  margin-top: 22px;
+}
+.candidate b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.candidate svg {
+  margin-left: auto;
+}
+.candidate:hover {
+  color: var(--acid);
+}
+.arrows {
+  gap: 12px;
+}
+.arrows svg {
+  width: 19px;
+}
+.records {
+  min-height: 305px;
+}
+.empty {
+  margin: auto;
+  text-align: center;
+  padding: 24px 0;
+}
+.empty img {
+  margin: 0 auto 15px;
+  transform: rotate(-12deg);
+}
+.empty a {
+  color: var(--acid);
+  margin-top: 8px;
+}
+.row {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
+  gap: 10px;
+}
+.row span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.row a {
+  font-weight: 600;
+  color: white;
+}
+.streaks {
+  gap: 24px;
+  overflow: auto;
+  padding: 20px 0;
+  white-space: nowrap;
+}
+.streaks a {
+  gap: 7px;
+}
+@media (max-width: 1050px) {
+  .tiles,
+  .activity {
+    gap: 10px;
+  }
+  .totals {
+    gap: 8px;
+  }
+  .tile {
+    padding: 18px;
+  }
+  .reward button {
+    font-size: 14px;
+  }
+}
+@media (max-width: 919px) {
+  h1 {
+    font-size: 7vw;
+  }
+  .actions {
+    font-size: 14px;
+    gap: 16px;
+  }
+  .primary {
+    padding: 13px 15px;
+  }
+  .tiles .tile {
+    grid-column: span 6;
+    min-height: 164px;
+  }
+  .tiles .numbers,
+  .incoming,
+  .records {
+    grid-column: span 12;
+  }
+  .activity {
+    margin-top: 10px;
+  }
+  .column {
+    display: contents;
+  }
+  .incoming {
+    gap: 10px;
+    position: relative;
+  }
+  .records {
+    position: relative;
+    min-height: 290px;
+    height: auto;
+  }
+}
+@media (max-width: 630px) {
+  .avatar {
+    width: 33px;
+    height: 33px;
+    font-size: 12px;
+  }
+  .lead {
+    display: block;
+    padding: 36px 0 25px;
+  }
+  .intro {
+    position: relative;
+  }
+  .art {
+    width: 43%;
+    top: 12px;
+    height: 168px;
+    right: -5%;
+  }
+  h1 {
+    font-size: 8.6vw;
+    margin: 19px 0 27px;
+  }
+  .hello {
+    font-size: 14px;
+    max-width: 58%;
+  }
+  .actions {
+    gap: 21px;
+  }
+  .primary {
+    flex: 1;
+  }
+  .secondary {
+    padding: 11px;
+  }
+  .tile,
+  .incoming :deep([data-slot='card']) {
+    padding: 16px;
+    border-radius: 18px;
+  }
+  .totals > div,
+  small,
+  .reward p {
+    font-size: 12px;
+  }
+  .totals strong {
+    font-size: clamp(20px, 31cqw, 31px);
+  }
+  .totals svg {
+    width: 15px;
+  }
+  .tiles .numbers {
+    min-height: 143px;
+  }
+  .tiles .tile:not(.numbers) {
+    min-height: 152px;
+  }
+  .title > svg {
+    width: 18px;
+  }
+  .rank strong {
+    font-size: 18px;
+  }
+  .reward button {
+    font-size: 13px;
+    gap: 4px;
+    min-height: 39px;
+  }
+  .reward button svg {
+    width: 15px;
+  }
+}
+@media (max-width: 400px) {
+  .totals svg {
+    display: none;
+  }
+  .totals > div {
+    font-size: 11px;
+  }
+  .art {
+    width: 40%;
+  }
+  h2 {
+    font-size: 15px;
+  }
+  .tile {
+    padding: 13px;
+  }
+  .reward button svg {
+    display: none;
+  }
+  .totals {
+    gap: 5px;
+  }
+  .actions {
+    gap: 10px;
+  }
+  .secondary {
+    padding: 8px;
+  }
+  .rank .title svg {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dashboard * {
+    transition: none !important;
+  }
+}
+</style>

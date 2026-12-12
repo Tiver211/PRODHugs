@@ -471,11 +471,66 @@ function formatDate(dateStr: string): string {
 </script>
 
 <template>
-  <div class="mx-auto max-w-3xl space-y-6">
+  <div class="content-page wide space-y-6">
     <!-- Header -->
-    <div>
-      <h1 class="text-2xl font-semibold tracking-tight">Панель администратора</h1>
-      <p class="text-muted-foreground">Управление пользователями</p>
+    <div class="page-heading">
+      <h1>Управление</h1>
+      <p class="text-muted-foreground">Пользователи и объявления</p>
+    </div>
+
+    <!-- Stats cards -->
+    <div v-if="loading" class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <Skeleton class="h-24 rounded-lg" />
+      <Skeleton class="h-24 rounded-lg" />
+      <Skeleton class="h-24 rounded-lg" />
+    </div>
+    <div v-else class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <Card>
+        <CardHeader class="pb-2">
+          <CardTitle class="text-sm font-medium text-muted-foreground"
+            >Всего пользователей</CardTitle
+          >
+        </CardHeader>
+        <CardContent>
+          <div class="flex items-center gap-2">
+            <Users class="size-5 text-prod-yellow" />
+            <span class="text-3xl font-bold tracking-tight tabular-nums">{{ admin.stats?.total_users ?? 0 }}</span>
+          </div>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader class="pb-2">
+          <CardTitle class="text-sm font-medium text-muted-foreground">Заблокировано</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div class="flex items-center gap-2">
+            <ShieldBan class="size-5 text-destructive" />
+            <span class="text-3xl font-bold tracking-tight tabular-nums">{{
+              admin.stats?.banned_users ?? 0
+            }}</span>
+          </div>
+        </CardContent>
+      </Card>
+      <Card class="col-span-2 sm:col-span-1">
+        <CardHeader class="pb-2">
+          <CardTitle class="text-sm font-medium text-muted-foreground">Сейчас онлайн</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div class="flex items-center gap-2">
+            <Radio class="size-5 text-emerald-500" />
+            <span class="text-3xl font-bold tracking-tight tabular-nums">{{ onlineCount ?? '—' }}</span>
+            <span
+              v-if="onlineCount != null"
+              class="relative flex size-2"
+            >
+              <span
+                class="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75"
+              />
+              <span class="relative inline-flex size-2 rounded-full bg-emerald-500" />
+            </span>
+          </div>
+        </CardContent>
+      </Card>
     </div>
 
     <!-- Announcement management -->
@@ -512,72 +567,17 @@ function formatDate(dateStr: string): string {
       </CardContent>
     </Card>
 
-    <!-- Stats cards -->
-    <div v-if="loading" class="grid grid-cols-2 gap-4 sm:grid-cols-3">
-      <Skeleton class="h-24 rounded-lg" />
-      <Skeleton class="h-24 rounded-lg" />
-      <Skeleton class="h-24 rounded-lg" />
-    </div>
-    <div v-else class="grid grid-cols-2 gap-4 sm:grid-cols-3">
-      <Card>
-        <CardHeader class="pb-2">
-          <CardTitle class="text-sm font-medium text-muted-foreground"
-            >Всего пользователей</CardTitle
-          >
-        </CardHeader>
-        <CardContent>
-          <div class="flex items-center gap-2">
-            <Users class="size-5 text-prod-yellow" />
-            <span class="text-2xl font-bold tabular-nums">{{ admin.stats?.total_users ?? 0 }}</span>
-          </div>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader class="pb-2">
-          <CardTitle class="text-sm font-medium text-muted-foreground">Заблокировано</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div class="flex items-center gap-2">
-            <ShieldBan class="size-5 text-destructive" />
-            <span class="text-2xl font-bold tabular-nums">{{
-              admin.stats?.banned_users ?? 0
-            }}</span>
-          </div>
-        </CardContent>
-      </Card>
-      <Card class="col-span-2 sm:col-span-1">
-        <CardHeader class="pb-2">
-          <CardTitle class="text-sm font-medium text-muted-foreground">Сейчас онлайн</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div class="flex items-center gap-2">
-            <Radio class="size-5 text-emerald-500" />
-            <span class="text-2xl font-bold tabular-nums">{{ onlineCount ?? '—' }}</span>
-            <span
-              v-if="onlineCount != null"
-              class="relative flex size-2"
-            >
-              <span
-                class="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75"
-              />
-              <span class="relative inline-flex size-2 rounded-full bg-emerald-500" />
-            </span>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-
     <!-- Users list -->
     <div>
-      <h2 class="mb-3 text-lg font-medium">Пользователи</h2>
+      <h2 class="mb-4 text-2xl font-semibold tracking-tight">Пользователи</h2>
 
       <div class="relative mb-3">
         <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           v-model="adminSearchQuery"
           type="text"
-          class="pl-9"
-          placeholder="Поиск по имени..."
+          class="h-12 pl-9"
+          placeholder="Имя или ник"
           maxlength="64"
         />
       </div>
@@ -591,7 +591,7 @@ function formatDate(dateStr: string): string {
           <div
             v-for="user in sortedUsers"
             :key="user.id"
-            class="flex items-center justify-between rounded-[10px] border p-3 transition-colors hover:bg-accent/50"
+            class="flex items-center justify-between rounded-2xl bg-card border p-4 transition-colors hover:bg-accent/50"
           >
           <div class="flex items-center gap-3 min-w-0 flex-1">
             <div class="relative shrink-0">
