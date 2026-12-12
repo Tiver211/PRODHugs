@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/redis/go-redis/v9"
+
 	"go-service-template/internal/cache"
 	"go-service-template/internal/models"
 
@@ -104,7 +106,7 @@ type service struct {
 	onHugDeclined   HugDeclinedCallback
 	onHugCancelled  HugCancelledCallback
 
-	// In-memory caches for hot, stale-tolerant data.
+	// Caches for hot, stale-tolerant data.
 	leaderboardCache *cache.TTL[string, []*models.LeaderboardEntry]
 	activityCache    *cache.TTL[string, []*models.HugActivityItem]
 }
@@ -122,6 +124,11 @@ func New(hugRepo hugRepo, balanceRepo balanceRepo, dailyRepo dailyRewardRepo, us
 		leaderboardCache: cache.New[string, []*models.LeaderboardEntry](30 * time.Second),
 		activityCache:    cache.New[string, []*models.HugActivityItem](2 * time.Minute),
 	}
+}
+
+func (s *service) ShareCaches(db *redis.Client) {
+	s.leaderboardCache.Share(db, "leaderboard")
+	s.activityCache.Share(db, "activity")
 }
 
 func (s *service) SetHugCompletedCallback(cb HugCompletedCallback) {

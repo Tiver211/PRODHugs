@@ -6,6 +6,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-redis/redis_rate/v10"
+	"github.com/redis/go-redis/v9"
+
 	"github.com/labstack/echo/v4"
 	"golang.org/x/time/rate"
 )
@@ -28,12 +31,16 @@ type authVisitor struct {
 // pathLimits maps request paths to their rate limit configuration.
 // defaultLimit/defaultBurst apply to paths not listed in pathLimits but
 // matched by isAuthRateLimitedPath.
-func AuthRateLimitMiddleware(defaultLimit rate.Limit, defaultBurst int, pathLimits map[string]PathRateLimit) echo.MiddlewareFunc {
+func AuthRateLimitMiddleware(db *redis.Client, defaultLimit rate.Limit, defaultBurst int, pathLimits map[string]PathRateLimit) echo.MiddlewareFunc {
 	var (
 		mu       sync.Mutex
 		visitors = make(map[string]*authVisitor)
 	)
 
+	var shared *redis_rate.Limiter
+	if db != nil {
+		shared = redis_rate.NewLimiter(db)
+	}
 	const defaultTTL = 10 * time.Minute
 
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
@@ -47,36 +54,48 @@ func AuthRateLimitMiddleware(defaultLimit rate.Limit, defaultBurst int, pathLimi
 			key := ip + ":" + path
 
 			// Determine rate config for this path.
-			r, b, ttl := defaultLimit, defaultBurst, defaultTTL
+			r, b := defaultLimit, defaultBurst
 			if pl, ok := pathLimits[path]; ok {
-				r, b, ttl = pl.Rate, pl.Burst, pl.TTL
+				r, b = pl.Rate, pl.Burst
 			}
 
-			mu.Lock()
-			v, ok := visitors[key]
-			if !ok {
-				v = &authVisitor{
-					limiter:  rate.NewLimiter(r, b),
-					lastSeen: time.Now(),
+			var allowed bool
+			if shared != nil {
+				result, err := shared.Allow(c.Request().Context(), "prodhugs:"+key, redis_rate.Limit{
+					Rate: 1, Burst: b, Period: time.Duration(float64(time.Second) / float64(r)),
+				})
+				if err != nil {
+					return echo.NewHTTPError(http.StatusServiceUnavailable, "rate limiter unavailable")
 				}
-				visitors[key] = v
-			}
-			v.lastSeen = time.Now()
+				allowed = result.Allowed > 0
+			} else {
+				mu.Lock()
+				v, ok := visitors[key]
+				if !ok {
+					v = &authVisitor{
+						limiter:  rate.NewLimiter(r, b),
+						lastSeen: time.Now(),
+					}
+					visitors[key] = v
+				}
+				v.lastSeen = time.Now()
 
-			// Evict stale entries — use per-path TTL for the entry being checked,
-			// and the default TTL for others (conservative).
-			for k, visitor := range visitors {
-				evictTTL := defaultTTL
-				if pl, ok := pathLimits[pathFromKey(k)]; ok {
-					evictTTL = pl.TTL
+				// Evict stale entries — use per-path TTL for the entry being checked,
+				// and the default TTL for others (conservative).
+				for k, visitor := range visitors {
+					evictTTL := defaultTTL
+					if pl, ok := pathLimits[pathFromKey(k)]; ok {
+						evictTTL = pl.TTL
+					}
+					if time.Since(visitor.lastSeen) > evictTTL {
+						delete(visitors, k)
+					}
 				}
-				if time.Since(visitor.lastSeen) > evictTTL {
-					delete(visitors, k)
-				}
-			}
-			mu.Unlock()
+				mu.Unlock()
 
-			if !v.limiter.Allow() {
+				allowed = v.limiter.Allow()
+			}
+			if !allowed {
 				slog.Warn("rate limit exceeded",
 					slog.String("ip", ip),
 					slog.String("path", path),
@@ -88,7 +107,6 @@ func AuthRateLimitMiddleware(defaultLimit rate.Limit, defaultBurst int, pathLimi
 				})
 			}
 
-			_ = ttl // used above in eviction via pathLimits lookup
 			return next(c)
 		}
 	}
@@ -108,6 +126,7 @@ func isAuthRateLimitedPath(path string) bool {
 	switch path {
 	case "/api/v1/auth/login",
 		"/api/v1/auth/telegram/init",
+		"/api/v1/auth/telegram/poll",
 		"/api/v1/auth/refresh",
 		"/api/v1/auth/check-username":
 		return true

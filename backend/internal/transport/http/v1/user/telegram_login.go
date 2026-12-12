@@ -41,7 +41,10 @@ func (h *UserHandler) PollTelegramLogin(ctx context.Context, req v1.PollTelegram
 		}, nil
 	}
 
-	result, found := h.loginStore.PollSession(req.Body.PollToken)
+	result, found, err := h.loginStore.PollSession(req.Body.PollToken)
+	if err != nil {
+		return nil, fmt.Errorf("poll Telegram session: %w", err)
+	}
 	if !found {
 		return v1.PollTelegramLogin404JSONResponse{
 			NotFoundJSONResponse: v1.NotFoundJSONResponse{

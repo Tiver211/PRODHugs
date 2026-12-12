@@ -40,33 +40,16 @@ func (s *service) GetRecentFeed(ctx context.Context, limit, offset int32) ([]*mo
 }
 
 func (s *service) GetHugActivity(ctx context.Context) ([]*models.HugActivityItem, error) {
-	const cacheKey = "activity"
-	if cached, ok := s.activityCache.Get(cacheKey); ok {
-		return cached, nil
-	}
-
-	items, err := s.hugRepo.GetHugActivity(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	s.activityCache.Set(cacheKey, items)
-	return items, nil
+	return s.activityCache.Load(ctx, "activity", func() ([]*models.HugActivityItem, error) {
+		return s.hugRepo.GetHugActivity(ctx)
+	})
 }
 
 func (s *service) GetLeaderboard(ctx context.Context, limit, offset int32) ([]*models.LeaderboardEntry, error) {
 	cacheKey := fmt.Sprintf("%d:%d", limit, offset)
-	if cached, ok := s.leaderboardCache.Get(cacheKey); ok {
-		return cached, nil
-	}
-
-	entries, err := s.hugRepo.GetLeaderboard(ctx, limit, offset)
-	if err != nil {
-		return nil, err
-	}
-
-	s.leaderboardCache.Set(cacheKey, entries)
-	return entries, nil
+	return s.leaderboardCache.Load(ctx, cacheKey, func() ([]*models.LeaderboardEntry, error) {
+		return s.hugRepo.GetLeaderboard(ctx, limit, offset)
+	})
 }
 
 func (s *service) GetUserStats(ctx context.Context, userID uuid.UUID, gender *string) (*models.UserStats, error) {

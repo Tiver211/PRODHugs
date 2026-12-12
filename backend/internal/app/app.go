@@ -6,10 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 
 	"go-service-template/internal/errorz"
 	"go-service-template/internal/jwt"
@@ -62,6 +65,10 @@ type App struct {
 	dbPool     *pgxpool.Pool
 	hub        *ws.Hub
 	stopJobs   context.CancelFunc
+	valkey     *redis.Client
+	runJobs    func(context.Context) error
+	jobCtx     context.Context
+	jobsDone   chan struct{}
 }
 
 // New creates and initializes a new instance of App
@@ -75,8 +82,44 @@ func New(ctx context.Context, cfg *config.Config, l *slog.Logger) (*App, error) 
 		return nil, err
 	}
 
-	if err := a.migrateDB(); err != nil {
-		return nil, err
+	a.jobCtx, a.stopJobs = context.WithCancel(ctx)
+	ready := false
+	defer func() {
+		if !ready {
+			a.stopJobs()
+			if a.valkey != nil {
+				_ = a.valkey.Close()
+			}
+			a.dbPool.Close()
+		}
+	}()
+	if cfg.Mode == "all" || cfg.Mode == "migrate" {
+		if err := a.migrateDB(); err != nil {
+			return nil, err
+		}
+		if cfg.Mode == "migrate" {
+			a.stopJobs()
+			a.dbPool.Close()
+			ready = true
+			return a, nil
+		}
+	}
+	if cfg.Valkey.Addr != "" {
+		a.valkey = redis.NewClient(&redis.Options{
+			Addr:                  cfg.Valkey.Addr,
+			Password:              cfg.Valkey.Password,
+			MaxRetries:            -1, // Retrying GETDEL could discard a successful first response.
+			ContextTimeoutEnabled: true,
+			DialTimeout:           2 * time.Second,
+			ReadTimeout:           2 * time.Second,
+			WriteTimeout:          2 * time.Second,
+		})
+		if err := a.valkey.Ping(ctx).Err(); err != nil {
+			return nil, fmt.Errorf("connect to Valkey: %w", err)
+		}
+	}
+	if err := a.dbPool.Ping(ctx); err != nil {
+		return nil, fmt.Errorf("connect to PostgreSQL: %w", err)
 	}
 
 	// Metrics server (separate port, exposes /metrics for Prometheus scraping)
@@ -116,8 +159,8 @@ func New(ctx context.Context, cfg *config.Config, l *slog.Logger) (*App, error) 
 
 	// Telegram: client, bot, notifier, link store & login store
 	tgClient := telegram.New(a.cfg.Telegram.BotToken)
-	tgLinkStore := telegram.NewLinkStore()
-	tgLoginStore := telegram.NewLoginStore()
+	tgLinkStore := telegram.NewLinkStore(a.valkey)
+	tgLoginStore := telegram.NewLoginStore(a.valkey)
 	tgBot := telegram.NewBot(tgClient, tgLinkStore, userRepo, hugService, a.l)
 	tgNotifier := telegram.NewNotifier(tgClient, tgBot, userRepo, a.l)
 
@@ -129,6 +172,9 @@ func New(ctx context.Context, cfg *config.Config, l *slog.Logger) (*App, error) 
 
 	// WebSocket Hub
 	a.hub = ws.NewHub(jwtManager)
+	if a.valkey != nil {
+		hugService.ShareCaches(a.valkey)
+	}
 
 	hugService.SetHugCompletedCallback(func(item *models.HugFeedItem, bonusCoins int32, comment *string) {
 		a.hub.Broadcast("hug_completed", hughandler.ToFeedItemDTO(item))
@@ -159,6 +205,23 @@ func New(ctx context.Context, cfg *config.Config, l *slog.Logger) (*App, error) 
 	userService.SetPromotionUpdatedCallback(func() {
 		a.hub.Broadcast("vips_updated", nil)
 	})
+
+	if cfg.Mode != "api" {
+		a.runJobs = func(ctx context.Context) error {
+			return a.runWorker(ctx, tgBot.Run, []periodicJob{
+				{"expire pending hugs", 5 * time.Minute, hugService.ExpirePendingHugs},
+				{"apply intimacy decay", time.Hour, hugService.ApplyIntimacyDecay},
+				{"clear expired promotions", time.Minute, func(ctx context.Context) error { _, err := userService.ClearExpiredPromotions(ctx); return err }},
+			})
+		}
+	}
+	if cfg.Mode == "worker" {
+		if err := a.hub.Connect(a.jobCtx, a.valkey, false); err != nil {
+			return nil, err
+		}
+		ready = true
+		return a, nil
+	}
 
 	// Handlers
 	userHandler := userhandler.New(userService, jwtManager, a.cfg.JWT.CookieSecure)
@@ -204,61 +267,20 @@ func New(ctx context.Context, cfg *config.Config, l *slog.Logger) (*App, error) 
 	// WebSocket endpoint (outside OpenAPI validation)
 	a.e.GET("/api/v1/ws", a.hub.HandleWS)
 
-	// Background jobs
-	jobCtx, jobCancel := context.WithCancel(context.Background())
-	a.stopJobs = jobCancel
-
-	// Telegram bot (long-polling)
-	go tgBot.Run(jobCtx)
-
-	// Expire stale pending hugs every 5 minutes.
-	go func() {
-		ticker := time.NewTicker(5 * time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-jobCtx.Done():
-				return
-			case <-ticker.C:
-				if err := hugService.ExpirePendingHugs(jobCtx); err != nil {
-					a.l.Error("failed to expire pending hugs", "error", err)
-				}
-			}
+	if a.valkey != nil {
+		if err := a.hub.Connect(a.jobCtx, a.valkey, true); err != nil {
+			return nil, err
 		}
-	}()
-
-	// Apply intimacy decay every hour.
-	go func() {
-		ticker := time.NewTicker(1 * time.Hour)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-jobCtx.Done():
-				return
-			case <-ticker.C:
-				if err := hugService.ApplyIntimacyDecay(jobCtx); err != nil {
-					a.l.Error("failed to apply intimacy decay", "error", err)
-				}
-			}
+	}
+	a.e.GET("/readyz", func(c echo.Context) error {
+		ctx, cancel := context.WithTimeout(c.Request().Context(), time.Second)
+		defer cancel()
+		if a.dbPool.Ping(ctx) != nil || (a.valkey != nil && a.valkey.Ping(ctx).Err() != nil) {
+			return c.NoContent(http.StatusServiceUnavailable)
 		}
-	}()
-
-	// Clear expired VIP promotions every minute.
-	go func() {
-		ticker := time.NewTicker(1 * time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-jobCtx.Done():
-				return
-			case <-ticker.C:
-				if _, err := userService.ClearExpiredPromotions(jobCtx); err != nil {
-					a.l.Error("failed to clear expired promotions", "error", err)
-				}
-			}
-		}
-	}()
-
+		return c.NoContent(http.StatusOK)
+	})
+	ready = true
 	return a, nil
 }
 
@@ -269,9 +291,23 @@ func (a *App) Start(errChan chan<- error) {
 	// Start metrics server on a separate port
 	metrics.StartServer(a.metricsSrv, a.l)
 
-	if err := a.e.Start(a.cfg.HttpSrv.Addr); err != nil {
-		errChan <- err
+	if a.runJobs != nil {
+		a.jobsDone = make(chan struct{})
+		go func() {
+			defer close(a.jobsDone)
+			if err := a.runJobs(a.jobCtx); err != nil && a.jobCtx.Err() == nil {
+				errChan <- err
+			}
+		}()
 	}
+	if a.e == nil {
+		return
+	}
+	go func() {
+		if err := a.e.Start(a.cfg.HttpSrv.Addr); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errChan <- err
+		}
+	}()
 }
 
 // Stop performs a graceful shutdown for all components
@@ -285,11 +321,24 @@ func (a *App) Stop(ctx context.Context) error {
 
 	var stopErr error
 
-	a.l.Info("Stopping http server...")
-	if err := a.e.Shutdown(ctx); err != nil {
-		stopErr = errors.Join(stopErr, fmt.Errorf("failed to shutdown http server: %w", err))
-	}
+	if a.e != nil {
+		a.l.Info("Stopping http server...")
+		if err := a.e.Shutdown(ctx); err != nil {
+			stopErr = errors.Join(stopErr, fmt.Errorf("failed to shutdown http server: %w", err))
+		}
 
+	}
+	if a.jobsDone != nil {
+		select {
+		case <-a.jobsDone:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	a.hub.Close(ctx)
+	if a.valkey != nil {
+		_ = a.valkey.Close()
+	}
 	a.l.Info("Stopping metrics server...")
 	if err := metrics.StopServer(ctx, a.metricsSrv); err != nil {
 		stopErr = errors.Join(stopErr, fmt.Errorf("failed to shutdown metrics server: %w", err))
@@ -337,6 +386,16 @@ func (a *App) migrateDB() error {
 // initEcho sets up a new Echo instance with logger and CORS
 func (a *App) initEcho() error {
 	a.e = echo.New()
+	if cidr := a.cfg.HttpSrv.TrustedProxyCIDR; cidr != "" {
+		_, network, err := net.ParseCIDR(cidr)
+		if err != nil {
+			return fmt.Errorf("invalid TRUSTED_PROXY_CIDR: %w", err)
+		}
+		a.e.IPExtractor = echo.ExtractIPFromRealIPHeader(
+			echo.TrustLoopback(false), echo.TrustPrivateNet(false),
+			echo.TrustLinkLocal(false), echo.TrustIPRange(network),
+		)
+	}
 	a.e.HideBanner = true
 	a.e.HidePort = true
 	a.e.Pre(middleware.RemoveTrailingSlashWithConfig(middleware.TrailingSlashConfig{
@@ -382,7 +441,7 @@ func (a *App) initEcho() error {
 	a.e.Use(middleware.Recover())
 	// Integration tests can disable throttling for loopback requests.
 	if os.Getenv("AUTH_RATE_LIMIT_DISABLED") != "true" {
-		a.e.Use(custommiddleware.AuthRateLimitMiddleware(rate.Limit(2), 5, map[string]custommiddleware.PathRateLimit{
+		a.e.Use(custommiddleware.AuthRateLimitMiddleware(a.valkey, rate.Limit(2), 5, map[string]custommiddleware.PathRateLimit{
 			// Username check: more lenient (fired on every keystroke with debounce)
 			"/api/v1/auth/check-username": {
 				Rate:  rate.Limit(5),

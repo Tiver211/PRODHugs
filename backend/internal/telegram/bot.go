@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"time"
 
 	"go-service-template/internal/models"
 
@@ -63,14 +62,11 @@ func NewBot(client *Client, linkStore *LinkStore, userRepo botUserRepo, hugSvc h
 		return b
 	}
 
-	// The default getMe init timeout (5s) is too aggressive on cold-start /
-	// flaky networks — bump it and don't block app startup on a slow Telegram
-	// response. If getMe still fails the bot stays disabled but the rest of
-	// the service starts.
+	// API replicas send notifications without starting a polling session.
 	tg, err := tgbot.New(
 		client.token,
 		tgbot.WithDefaultHandler(b.handleUpdate),
-		tgbot.WithCheckInitTimeout(30*time.Second),
+		tgbot.WithSkipGetMe(),
 	)
 	if err != nil {
 		logger.Error("telegram bot: failed to create", "error", err)
@@ -220,9 +216,6 @@ func (b *Bot) handleLoginStart(ctx context.Context, bot *tgbot.Bot, msg *tgmodel
 		info.Username = msg.From.Username
 	}
 
-	// Store user info on the session
-	b.loginStore.SetSessionUserInfo(pollToken, info)
-
 	// Attempt login/registration via the service
 	user, err := b.loginSvc.LoginViaTelegram(ctx, info)
 	if err != nil {
@@ -233,7 +226,10 @@ func (b *Bot) handleLoginStart(ctx context.Context, bot *tgbot.Bot, msg *tgmodel
 	}
 
 	// Mark session as authenticated
-	b.loginStore.AuthenticateSession(pollToken, user.ID)
+	if !b.loginStore.AuthenticateSession(pollToken, user.ID) {
+		b.reply(ctx, bot, chatID, "Не удалось завершить вход. Попробуй снова")
+		return
+	}
 	b.logger.Info("telegram bot: login successful", "user_id", user.ID, "chat_id", chatID)
 	b.reply(ctx, bot, chatID, "✅ Вход выполнен! Можешь вернуться в приложение")
 }

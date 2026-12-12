@@ -4,10 +4,14 @@ package cache
 import (
 	"sync"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 )
 
 // TTL is a concurrency-safe in-memory cache with a time-to-live per key.
-type TTL[K comparable, V any] struct {
+type TTL[K ~string, V any] struct {
+	db      *redis.Client
+	prefix  string
 	mu      sync.RWMutex
 	entries map[K]entry[V]
 	ttl     time.Duration
@@ -19,7 +23,7 @@ type entry[V any] struct {
 }
 
 // New creates a TTL cache with the given default duration.
-func New[K comparable, V any](ttl time.Duration) *TTL[K, V] {
+func New[K ~string, V any](ttl time.Duration) *TTL[K, V] {
 	return &TTL[K, V]{
 		entries: make(map[K]entry[V]),
 		ttl:     ttl,

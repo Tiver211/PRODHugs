@@ -1,10 +1,13 @@
 package telegram
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"sync"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 
 	"github.com/google/uuid"
 )
@@ -19,13 +22,15 @@ type linkEntry struct {
 // LinkStore holds pending deep-link tokens for Telegram account linking.
 // Tokens expire after 5 minutes. Thread-safe.
 type LinkStore struct {
+	db      *redis.Client
 	mu      sync.Mutex
 	entries map[string]linkEntry
 }
 
-// NewLinkStore creates a new in-memory link token store.
-func NewLinkStore() *LinkStore {
+// NewLinkStore creates a new link token store.
+func NewLinkStore(db *redis.Client) *LinkStore {
 	return &LinkStore{
+		db:      db,
 		entries: make(map[string]linkEntry),
 	}
 }
@@ -38,6 +43,9 @@ func (s *LinkStore) GenerateToken(userID uuid.UUID) (string, error) {
 		return "", err
 	}
 	token := base64.RawURLEncoding.EncodeToString(b)
+	if s.db != nil {
+		return token, s.db.Set(context.Background(), linkPrefix+token, userID.String(), linkTokenTTL).Err()
+	}
 
 	s.mu.Lock()
 	s.entries[token] = linkEntry{
@@ -53,6 +61,14 @@ func (s *LinkStore) GenerateToken(userID uuid.UUID) (string, error) {
 // and not expired, and deletes the entry (one-shot). Returns false if the
 // token is unknown or expired.
 func (s *LinkStore) ConsumeToken(token string) (uuid.UUID, bool) {
+	if s.db != nil {
+		raw, err := s.db.GetDel(context.Background(), linkPrefix+token).Result()
+		if err != nil {
+			return uuid.Nil, false
+		}
+		id, err := uuid.Parse(raw)
+		return id, err == nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

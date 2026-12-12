@@ -2,12 +2,12 @@ package ws
 
 import (
 	"encoding/json"
-	"log/slog"
 	"sync"
 	"time"
 
+	"github.com/redis/go-redis/v9"
+
 	"go-service-template/internal/jwt"
-	"go-service-template/internal/metrics"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
@@ -34,6 +34,10 @@ type wsAuthMessage struct {
 
 // Hub manages WebSocket clients and broadcasts messages
 type Hub struct {
+	db         *redis.Client
+	online     []string
+	changed    chan struct{}
+	done       chan struct{}
 	mu         sync.RWMutex
 	clients    map[*client]struct{}
 	userIndex  map[uuid.UUID]map[*client]struct{} // user -> clients
@@ -90,12 +94,6 @@ func (h *Hub) HandleWS(c echo.Context) error {
 
 		h.register(cl)
 
-		// Send current online state to newly connected clients.
-		h.sendOnlineUsers(cl)
-		if role == "admin" {
-			h.sendOnlineCount(cl)
-		}
-
 		// Write pump: sends queued messages and periodic keepalive pings.
 		done := make(chan struct{})
 		go func() {
@@ -147,12 +145,8 @@ func (h *Hub) register(cl *client) {
 		h.userIndex[cl.userID] = make(map[*client]struct{})
 	}
 	h.userIndex[cl.userID][cl] = struct{}{}
-	count := len(h.userIndex)
+	h.presenceChanged(cl)
 	h.mu.Unlock()
-
-	metrics.SetWSUniqueUserCount(count)
-	h.broadcastOnlineCount()
-	h.broadcastOnlineUsers()
 }
 
 func (h *Hub) unregister(cl *client) {
@@ -164,107 +158,14 @@ func (h *Hub) unregister(cl *client) {
 			delete(h.userIndex, cl.userID)
 		}
 	}
-	count := len(h.userIndex)
+	h.presenceChanged(nil)
 	h.mu.Unlock()
-
-	metrics.SetWSUniqueUserCount(count)
-	h.broadcastOnlineCount()
-	h.broadcastOnlineUsers()
 }
 
-// Broadcast sends a typed message to all connected clients.
-func (h *Hub) Broadcast(msgType string, data any) {
-	msg := WSMessage{Type: msgType, Data: data}
-	payload, err := json.Marshal(msg)
-	if err != nil {
-		slog.Error("failed to marshal ws message", "error", err)
-		return
-	}
+func (h *Hub) Broadcast(typ string, data any)                { h.emit(nil, typ, data) }
+func (h *Hub) SendToUser(id uuid.UUID, typ string, data any) { h.emit(&id, typ, data) }
 
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	for cl := range h.clients {
-		select {
-		case cl.send <- payload:
-		default:
-			// Client buffer full, skip
-		}
-	}
-}
-
-// SendToUser sends a typed message to all connections of a specific user.
-func (h *Hub) SendToUser(userID uuid.UUID, msgType string, data any) {
-	msg := WSMessage{Type: msgType, Data: data}
-	payload, err := json.Marshal(msg)
-	if err != nil {
-		slog.Error("failed to marshal ws message", "error", err)
-		return
-	}
-
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	uClients, ok := h.userIndex[userID]
-	if !ok {
-		return
-	}
-
-	for cl := range uClients {
-		select {
-		case cl.send <- payload:
-		default:
-		}
-	}
-}
-
-// ClientCount returns the number of connected clients.
-func (h *Hub) ClientCount() int {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return len(h.clients)
-}
-
-// UniqueUserCount returns the number of distinct authenticated users.
-func (h *Hub) UniqueUserCount() int {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return len(h.userIndex)
-}
-
-// sendOnlineCount sends the current unique user count to a single client.
-func (h *Hub) sendOnlineCount(cl *client) {
-	h.mu.RLock()
-	count := len(h.userIndex)
-	h.mu.RUnlock()
-
-	payload, err := json.Marshal(WSMessage{
-		Type: "online_count",
-		Data: map[string]int{"count": count},
-	})
-	if err != nil {
-		return
-	}
-
-	select {
-	case cl.send <- payload:
-	default:
-	}
-}
-
-// OnlineUserIDs returns a snapshot of all unique online user IDs.
-func (h *Hub) OnlineUserIDs() []uuid.UUID {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	ids := make([]uuid.UUID, 0, len(h.userIndex))
-	for id := range h.userIndex {
-		ids = append(ids, id)
-	}
-	return ids
-}
-
-// onlineUserIDStrings returns online user IDs as strings (must be called under at least RLock).
-func (h *Hub) onlineUserIDStrings() []string {
+func (h *Hub) localIDs() []string {
 	ids := make([]string, 0, len(h.userIndex))
 	for id := range h.userIndex {
 		ids = append(ids, id.String())
@@ -272,70 +173,8 @@ func (h *Hub) onlineUserIDStrings() []string {
 	return ids
 }
 
-// sendOnlineUsers sends the current set of online user IDs to a single client.
-func (h *Hub) sendOnlineUsers(cl *client) {
+func (h *Hub) UniqueUserCount() int {
 	h.mu.RLock()
-	ids := h.onlineUserIDStrings()
-	h.mu.RUnlock()
-
-	payload, err := json.Marshal(WSMessage{
-		Type: "online_users",
-		Data: map[string][]string{"user_ids": ids},
-	})
-	if err != nil {
-		return
-	}
-
-	select {
-	case cl.send <- payload:
-	default:
-	}
-}
-
-// broadcastOnlineUsers pushes the current set of online user IDs to all connected clients.
-func (h *Hub) broadcastOnlineUsers() {
-	h.mu.RLock()
-	ids := h.onlineUserIDStrings()
-
-	payload, err := json.Marshal(WSMessage{
-		Type: "online_users",
-		Data: map[string][]string{"user_ids": ids},
-	})
-	if err != nil {
-		h.mu.RUnlock()
-		return
-	}
-
-	for cl := range h.clients {
-		select {
-		case cl.send <- payload:
-		default:
-		}
-	}
-	h.mu.RUnlock()
-}
-
-// broadcastOnlineCount pushes the current unique user count to all admin clients.
-func (h *Hub) broadcastOnlineCount() {
-	h.mu.RLock()
-	count := len(h.userIndex)
-
-	payload, err := json.Marshal(WSMessage{
-		Type: "online_count",
-		Data: map[string]int{"count": count},
-	})
-	if err != nil {
-		h.mu.RUnlock()
-		return
-	}
-
-	for cl := range h.clients {
-		if cl.role == "admin" {
-			select {
-			case cl.send <- payload:
-			default:
-			}
-		}
-	}
-	h.mu.RUnlock()
+	defer h.mu.RUnlock()
+	return len(h.online)
 }

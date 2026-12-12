@@ -8,6 +8,7 @@ import (
 )
 
 type Config struct {
+	Mode       string `env:"APP_MODE" env-default:"all"`
 	HttpSrv    httpServer
 	MetricsSrv metricsServer
 	Postgres   postgres
@@ -25,7 +26,8 @@ type telegram struct {
 }
 
 type httpServer struct {
-	Addr string `env:"SERVER_ADDR" env-default:":8080"`
+	TrustedProxyCIDR string `env:"TRUSTED_PROXY_CIDR"`
+	Addr             string `env:"SERVER_ADDR" env-default:":8080"`
 }
 
 type metricsServer struct {
@@ -63,7 +65,7 @@ type valkey struct {
 }
 
 type jwt struct {
-	Secret                  string `env:"JWT_SECRET" env-required:"true"`
+	Secret                  string `env:"JWT_SECRET"`
 	AccessTokenDurationSec  int64  `env:"JWT_ACCESS_DURATION" env-default:"900"`     // 15 minutes
 	RefreshTokenDurationSec int64  `env:"JWT_REFRESH_DURATION" env-default:"604800"` // 7 days
 	CookieSecure            bool   `env:"JWT_COOKIE_SECURE" env-default:"true"`
@@ -94,6 +96,17 @@ func New() (*Config, error) {
 }
 
 func validateSecurityConfig(cfg *Config) error {
+	switch cfg.Mode {
+	case "migrate":
+		return nil
+	case "all":
+	case "api", "worker":
+		if cfg.Valkey.Addr == "" {
+			return fmt.Errorf("VALKEY_ADDR required for APP_MODE=%s", cfg.Mode)
+		}
+	default:
+		return fmt.Errorf("invalid APP_MODE %q", cfg.Mode)
+	}
 	secret := strings.TrimSpace(cfg.JWT.Secret)
 	if len(secret) < 32 {
 		return fmt.Errorf("JWT_SECRET must be at least 32 characters")

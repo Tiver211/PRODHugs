@@ -110,6 +110,9 @@ func SetWSUniqueUserCount(count int) {
 func Middleware() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
+			if c.Path() == "/readyz" {
+				return next(c)
+			}
 			httpRequestsInFlight.Inc()
 			start := time.Now()
 

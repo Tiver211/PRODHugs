@@ -26,11 +26,14 @@ func main() {
 		os.Exit(1)
 	}
 
+	if cfg.Mode == "migrate" {
+		return
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	errChan := make(chan error)
-	go a.Start(errChan)
+	errChan := make(chan error, 1)
+	a.Start(errChan)
 
 	select {
 	case err := <-errChan:

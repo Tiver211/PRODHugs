@@ -248,7 +248,8 @@ func (s *service) AcceptHug(ctx context.Context, hugID, receiverID uuid.UUID) (*
 	}
 
 	// Invalidate leaderboard cache since a hug was just completed.
-	s.leaderboardCache.InvalidateAll()
+	s.leaderboardCache.Clear(ctx)
+	s.activityCache.Clear(ctx)
 
 	// Fire WebSocket broadcast asynchronously to avoid blocking the HTTP response.
 	if s.onHugCompleted != nil && acceptedHug != nil {
