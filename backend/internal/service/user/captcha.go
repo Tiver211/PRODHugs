@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"time"
 
 	"go-service-template/internal/errorz"
@@ -154,7 +155,7 @@ func (s *service) SpinCasino(ctx context.Context, captchaID uuid.UUID, userID uu
 	}
 
 	// 1 in 4 chance to win
-	win := s.rng.IntN(4) == 0
+	win := rand.IntN(4) == 0
 
 	if win {
 		_, err = s.repo.MarkCasinoPassed(ctx, captchaID)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"go-service-template/internal/db/sqlc/storage"
 	"go-service-template/internal/models"
-	"math/rand/v2"
 	"time"
 
 	"github.com/google/uuid"
@@ -103,7 +102,6 @@ type service struct {
 	announcementRepo  announcementRepo
 	botUsername       string
 	tx                transactor
-	rng               *rand.Rand
 
 	onAnnouncementCreated AnnouncementCallback
 	onAnnouncementRemoved AnnouncementRemovedCallback
@@ -114,7 +112,6 @@ func New(repo repo, jwtManager jwtManager, opts ...func(*service)) *service {
 	s := &service{
 		repo:       repo,
 		jwtManager: jwtManager,
-		rng:        rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0)),
 	}
 	for _, opt := range opts {
 		opt(s)
