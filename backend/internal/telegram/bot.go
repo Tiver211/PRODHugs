@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"fmt"
+	"html"
 	"log/slog"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 	tgbot "github.com/go-telegram/bot"
 	tgmodels "github.com/go-telegram/bot/models"
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 )
 
 // botUserRepo is the minimal interface the bot needs for account linking and lookups.
@@ -36,26 +38,28 @@ type telegramLoginService interface {
 // Bot is a long-polling Telegram bot that handles /start deep-link commands
 // and inline keyboard callbacks for hug actions.
 type Bot struct {
-	tg         *tgbot.Bot
-	client     *Client
-	linkStore  *LinkStore
-	loginStore *LoginStore
-	loginSvc   telegramLoginService
-	userRepo   botUserRepo
-	hugSvc     hugAcceptor
-	logger     *slog.Logger
-	enabled    bool
+	invitations invitationStore
+	tg          *tgbot.Bot
+	client      *Client
+	linkStore   *LinkStore
+	loginStore  *LoginStore
+	loginSvc    telegramLoginService
+	userRepo    botUserRepo
+	hugSvc      hugAcceptor
+	logger      *slog.Logger
+	enabled     bool
 }
 
 // NewBot creates a new Telegram bot. If the client is disabled (no token),
 // Run() will be a no-op and SendHugSuggestion will fall back to plain messages.
-func NewBot(client *Client, linkStore *LinkStore, userRepo botUserRepo, hugSvc hugAcceptor, logger *slog.Logger) *Bot {
+func NewBot(client *Client, linkStore *LinkStore, userRepo botUserRepo, hugSvc hugAcceptor, logger *slog.Logger, db *redis.Client) *Bot {
 	b := &Bot{
-		client:    client,
-		linkStore: linkStore,
-		userRepo:  userRepo,
-		hugSvc:    hugSvc,
-		logger:    logger,
+		invitations: invitationStore{db: db},
+		client:      client,
+		linkStore:   linkStore,
+		userRepo:    userRepo,
+		hugSvc:      hugSvc,
+		logger:      logger,
 	}
 
 	if !client.Enabled() {
@@ -104,9 +108,9 @@ func (b *Bot) SendHugSuggestion(ctx context.Context, receiverID uuid.UUID, hugID
 		return
 	}
 
-	text := fmt.Sprintf("🤗 <b>%s</b> %s!", tgbot.EscapeMarkdownUnescaped(giverName), phrase)
+	text := fmt.Sprintf("🤗 <b>%s</b> %s!", html.EscapeString(giverName), phrase)
 	if comment != nil && *comment != "" {
-		text += fmt.Sprintf("\n\n💬 <i>%s</i>", *comment)
+		text += fmt.Sprintf("\n\n💬 <i>%s</i>", html.EscapeString(*comment))
 	}
 
 	if !b.enabled {
@@ -124,7 +128,7 @@ func (b *Bot) SendHugSuggestion(ctx context.Context, receiverID uuid.UUID, hugID
 		},
 	}
 
-	_, err = b.tg.SendMessage(ctx, &tgbot.SendMessageParams{
+	msg, err := b.tg.SendMessage(ctx, &tgbot.SendMessageParams{
 		ChatID:      *telegramID,
 		Text:        text,
 		ParseMode:   tgmodels.ParseModeHTML,
@@ -132,7 +136,9 @@ func (b *Bot) SendHugSuggestion(ctx context.Context, receiverID uuid.UUID, hugID
 	})
 	if err != nil {
 		b.logger.Error("telegram bot: failed to send hug suggestion", "receiver_id", receiverID, "error", err)
+		return
 	}
+	b.matchInvitation(ctx, hugID, *telegramID, invitation{MessageID: msg.ID})
 }
 
 func (b *Bot) handleUpdate(ctx context.Context, bot *tgbot.Bot, update *tgmodels.Update) {
@@ -245,6 +251,10 @@ func friendlyLoginError(err error) string {
 }
 
 func (b *Bot) handleCallback(ctx context.Context, bot *tgbot.Bot, cb *tgmodels.CallbackQuery) {
+	if cb.Message.Message == nil {
+		b.answerCallback(ctx, bot, cb.ID, "Сообщение недоступно")
+		return
+	}
 	data := cb.Data
 	chatID := cb.Message.Message.Chat.ID
 
@@ -273,10 +283,12 @@ func (b *Bot) handleCallback(ctx context.Context, bot *tgbot.Bot, cb *tgmodels.C
 	}
 
 	msgID := cb.Message.Message.ID
-	originalText := cb.Message.Message.Text
+	originalText := html.EscapeString(cb.Message.Message.Text)
 
 	switch action {
 	case "accept":
+		// The completion notification owns the edit, including for old invitations.
+		ctx = context.WithValue(ctx, callbackMessageKey{}, callbackMessage{chatID, msgID})
 		_, err = b.hugSvc.AcceptHug(ctx, hugID, user.ID)
 		if err != nil {
 			b.logger.Error("telegram bot: failed to accept hug", "hug_id", hugID, "error", err)
@@ -284,7 +296,6 @@ func (b *Bot) handleCallback(ctx context.Context, bot *tgbot.Bot, cb *tgmodels.C
 			return
 		}
 		b.answerCallback(ctx, bot, cb.ID, "Объятие принято! 🤗")
-		b.editMessageText(ctx, bot, chatID, msgID, originalText+"\n\n✅ <b>Принято!</b>")
 
 	case "decline":
 		err = b.hugSvc.DeclineHug(ctx, hugID, user.ID)

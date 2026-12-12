@@ -161,7 +161,7 @@ func New(ctx context.Context, cfg *config.Config, l *slog.Logger) (*App, error) 
 	tgClient := telegram.New(a.cfg.Telegram.BotToken)
 	tgLinkStore := telegram.NewLinkStore(a.valkey)
 	tgLoginStore := telegram.NewLoginStore(a.valkey)
-	tgBot := telegram.NewBot(tgClient, tgLinkStore, userRepo, hugService, a.l)
+	tgBot := telegram.NewBot(tgClient, tgLinkStore, userRepo, hugService, a.l, a.valkey)
 	tgNotifier := telegram.NewNotifier(tgClient, tgBot, userRepo, a.l)
 
 	// Telegram link store for user service (generating deep-link tokens)
@@ -176,9 +176,9 @@ func New(ctx context.Context, cfg *config.Config, l *slog.Logger) (*App, error) 
 		hugService.ShareCaches(a.valkey)
 	}
 
-	hugService.SetHugCompletedCallback(func(item *models.HugFeedItem, bonusCoins int32, comment *string) {
+	hugService.SetHugCompletedCallback(func(ctx context.Context, item *models.HugFeedItem, bonusCoins int32, comment *string) {
 		a.hub.Broadcast("hug_completed", hughandler.ToFeedItemDTO(item))
-		tgNotifier.NotifyHugCompleted(context.Background(), item.GiverID, item.ReceiverID, item.HugType, bonusCoins, comment)
+		tgNotifier.NotifyHugCompleted(ctx, item.ID, item.GiverID, item.ReceiverID, item.HugType, bonusCoins, comment)
 	})
 	hugService.SetHugSuggestionCallback(func(targetUserID uuid.UUID, item *models.PendingHugInboxItem, comment *string) {
 		a.hub.SendToUser(targetUserID, "hug_suggestion", hughandler.ToPendingInboxItemDTO(item))

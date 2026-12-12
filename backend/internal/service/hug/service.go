@@ -82,7 +82,7 @@ type transactor interface {
 }
 
 // Callback types for WebSocket integration
-type HugCompletedCallback func(item *models.HugFeedItem, bonusCoins int32, comment *string)
+type HugCompletedCallback func(ctx context.Context, item *models.HugFeedItem, bonusCoins int32, comment *string)
 type HugSuggestionCallback func(targetUserID uuid.UUID, item *models.PendingHugInboxItem, comment *string)
 type HugDeclinedCallback func(targetUserID uuid.UUID, hugID uuid.UUID, receiverID uuid.UUID)
 type HugCancelledCallback func(targetUserID uuid.UUID, hugID uuid.UUID)

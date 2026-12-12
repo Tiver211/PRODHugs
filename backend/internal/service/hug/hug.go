@@ -273,7 +273,7 @@ func (s *service) AcceptHug(ctx context.Context, hugID, receiverID uuid.UUID) (*
 			if hugCopy.AcceptedAt != nil {
 				completedAt = *hugCopy.AcceptedAt
 			}
-			s.onHugCompleted(&models.HugFeedItem{
+			s.onHugCompleted(bgCtx, &models.HugFeedItem{
 				ID:               hugCopy.ID,
 				GiverID:          hugCopy.GiverID,
 				ReceiverID:       hugCopy.ReceiverID,

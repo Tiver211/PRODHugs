@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"fmt"
+	"html"
 	"log/slog"
 
 	"go-service-template/internal/models"
@@ -59,13 +60,13 @@ func (n *Notifier) NotifyHugSuggestion(ctx context.Context, receiverID uuid.UUID
 	// Fallback: plain text without buttons
 	text := fmt.Sprintf("🤗 <b>%s</b> %s!", name, phrase)
 	if comment != nil && *comment != "" {
-		text += fmt.Sprintf("\n\n💬 <i>%s</i>", *comment)
+		text += fmt.Sprintf("\n\n💬 <i>%s</i>", html.EscapeString(*comment))
 	}
 	n.sendToUser(ctx, receiverID, text)
 }
 
-// NotifyHugCompleted notifies both participants that the hug was accepted.
-func (n *Notifier) NotifyHugCompleted(ctx context.Context, giverID, receiverID uuid.UUID, hugType string, bonusCoins int32, comment *string) {
+// NotifyHugCompleted edits the invitation and sends a new message only to the giver.
+func (n *Notifier) NotifyHugCompleted(ctx context.Context, hugID, giverID, receiverID uuid.UUID, hugType string, bonusCoins int32, comment *string) {
 	giver, err := n.repo.GetByID(ctx, giverID)
 	if err != nil {
 		n.logger.Error("telegram: failed to look up giver", "giver_id", giverID, "error", err)
@@ -92,19 +93,28 @@ func (n *Notifier) NotifyHugCompleted(ctx context.Context, giverID, receiverID u
 	}
 
 	receiverVerb := genderVerb(receiver.Gender, "принял", "приняла", "принял(а)")
-	giverMsg := fmt.Sprintf("🎉 <b>%s</b> %s %s! %s %s", displayName(receiver), receiverVerb, hugWord, giverCoinText, pluralObnimani(int(totalCoins)))
+	giverMsg := fmt.Sprintf("🎉 <b>%s</b> %s %s! %s %s", html.EscapeString(displayName(receiver)), receiverVerb, hugWord, giverCoinText, pluralObnimani(int(totalCoins)))
 	if comment != nil {
-		giverMsg = fmt.Sprintf("🎉 <b>%s</b> %s %s! %s", displayName(receiver), receiverVerb, hugWord, giverCoinText)
+		giverMsg = fmt.Sprintf("🎉 <b>%s</b> %s %s! %s", html.EscapeString(displayName(receiver)), receiverVerb, hugWord, giverCoinText)
 	}
-	receiverMsg := fmt.Sprintf("🎉 Вы обнялись с <b>%s</b>! %s %s", displayName(giver), coinText, pluralObnimani(int(totalCoins)))
+	receiverMsg := fmt.Sprintf("🎉 Вы обнялись с <b>%s</b>! %s %s", html.EscapeString(displayName(giver)), coinText, pluralObnimani(int(totalCoins)))
 
 	// Append the comment to the receiver's notification
 	if comment != nil && *comment != "" {
-		receiverMsg += fmt.Sprintf("\n\n💬 <i>%s</i>", *comment)
+		receiverMsg += fmt.Sprintf("\n\n💬 <i>%s</i>", html.EscapeString(*comment))
 	}
 
+	if n.bot != nil && n.bot.enabled && receiver.TelegramID != nil {
+		chatID := *receiver.TelegramID
+		if msg, ok := ctx.Value(callbackMessageKey{}).(callbackMessage); ok {
+			if msg.chatID == chatID {
+				n.bot.editMessageText(ctx, n.bot.tg, chatID, msg.messageID, receiverMsg)
+			}
+		} else {
+			n.bot.matchInvitation(ctx, hugID, chatID, invitation{Text: receiverMsg})
+		}
+	}
 	n.sendToUser(ctx, giverID, giverMsg)
-	n.sendToUser(ctx, receiverID, receiverMsg)
 }
 
 func pluralObnimani(n int) string {
