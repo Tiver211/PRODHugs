@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref, onMounted, watch } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
+import { useRoute } from 'vue-router'
 import {
   ExternalLink,
   Bell,
@@ -40,16 +42,33 @@ const links = [
   { to: '/leaderboard', label: 'Рейтинг', icon: Trophy },
 ]
 
+const route = useRoute()
+const navigation = ref<HTMLElement>()
+const indicatorCenter = ref<number | null>(null)
+
+function alignIndicator() {
+  const active = navigation.value?.querySelector<HTMLElement>('.router-link-active')
+  indicatorCenter.value = active ? active.offsetLeft + active.offsetWidth / 2 : null
+}
+
+watch([navigation, () => route.path], alignIndicator, { flush: 'post' })
+useResizeObserver(navigation, alignIndicator)
 onMounted(() => hugs.fetchBalance())
 </script>
 <template>
   <header>
     <div class="frame bar">
       <AppBrand />
-      <nav aria-label="Разделы">
+      <nav ref="navigation" aria-label="Разделы">
         <RouterLink v-for="link in links" :key="link.to" :to="link.to"
           ><component :is="link.icon" :size="19" />{{ link.label }}</RouterLink
         >
+        <span
+          v-if="indicatorCenter !== null"
+          class="indicator"
+          aria-hidden="true"
+          :style="{ transform: `translateX(${indicatorCenter}px) translateX(-50%)` }"
+        />
       </nav>
       <div class="tools">
         <span class="wallet" title="Баланс"
@@ -98,6 +117,7 @@ header {
 }
 
 nav {
+  position: relative;
   gap: clamp(20px, 2.4vw, 36px);
   font-size: 15px;
   color: #b1b2b7;
@@ -115,14 +135,19 @@ nav a:hover,
 .tools a:hover {
   color: var(--acid);
 }
-nav .router-link-active:after {
-  content: '';
+.indicator {
   position: absolute;
   bottom: 2px;
-  left: 40%;
-  width: 20%;
+  left: 0;
+  width: 16px;
   height: 2px;
   background: var(--acid);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .indicator {
+    transition: transform 220ms ease-out;
+  }
 }
 .tools {
   gap: 22px;
@@ -213,7 +238,7 @@ nav .router-link-active:after {
   nav svg {
     display: block;
   }
-  nav .router-link-active:after {
+  .indicator {
     display: none;
   }
 }
