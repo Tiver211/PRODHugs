@@ -149,7 +149,7 @@ jobs:
       HEAD_SHA: ${{ needs.setup.outputs.head_sha }}
       SKIP_DOCKER: ${{ needs.setup.outputs.skip_docker }}
     services:
-      # Postgres for the smoke-test step. Cheaper than spinning up
+      # Postgres for integration and smoke tests. Cheaper than spinning up
       # docker-compose; goose migrations run from the binary on startup.
       postgres:
         image: postgres:18-alpine
@@ -216,6 +216,8 @@ jobs:
       - name: go test
         id: test
         continue-on-error: true
+        env:
+          TEST_POSTGRES_URL: postgres://service:smoke_password@127.0.0.1:5432/service?sslmode=disable
         run: |
           set -o pipefail
           go test -race -count=1 ./... 2>&1 | tee "$RUNNER_TEMP/test.out"
