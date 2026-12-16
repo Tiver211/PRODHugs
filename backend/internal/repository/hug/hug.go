@@ -306,3 +306,18 @@ func (r *repo) CountHugsReceived(ctx context.Context, userID uuid.UUID) (int64, 
 	q := repository.Queries(ctx, r.q)
 	return q.CountHugsReceived(ctx, userID)
 }
+
+func (r *repo) ListRecapHugs2026(ctx context.Context, userID uuid.UUID) ([]models.RecapHug, error) {
+	rows, err := repository.Queries(ctx, r.q).ListRecapHugs2026(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	hugs := make([]models.RecapHug, len(rows))
+	for i, row := range rows {
+		hugs[i] = models.RecapHug{
+			Day: row.Day, Time: row.LocalTime, FriendID: row.FriendID, Friend: row.Friend,
+			Sent: row.Sent, Kind: row.HugType, HasComment: row.HasComment,
+		}
+	}
+	return hugs, nil
+}

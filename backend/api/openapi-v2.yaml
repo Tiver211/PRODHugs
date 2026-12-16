@@ -18,6 +18,7 @@ info:
       - GET/PUT/DELETE /users/{usernameOrId}/note manage the caller's private
         per-target note (1 note per pair, ≤256 Unicode code points). Self-
         notes are allowed by design.
+      - GET /users/me/recap/2026 lists the caller's accepted hugs for the year.
       - GET /notes lists the caller's notes ordered by recent updates.
 
     v1 (/api/v1) is still served as legacy.
@@ -64,6 +65,18 @@ components:
     HugType:
       type: string
       enum: [standard, bear, group, warm, soul]
+
+    RecapHug:
+      type: object
+      required: [day, time, friendId, friend, sent, kind, comment]
+      properties:
+        day: { type: string, pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' }
+        time: { type: string, pattern: '^[0-9]{2}:[0-9]{2}$' }
+        friendId: { type: string, format: uuid }
+        friend: { type: string, description: Display name or username of the other participant }
+        sent: { type: boolean, description: Whether the caller initiated the hug }
+        kind: { type: string }
+        comment: { type: boolean, description: Whether a comment was attached }
 
     UserListItem:
       type: object
@@ -201,6 +214,34 @@ components:
           description: Timestamp of the last successful claim, if any.
 
 paths:
+  /users/me/recap/2026:
+    get:
+      summary: Get the caller's 2026 year in review
+      description: |
+        Completed hugs ordered by acceptance time in the 2026 Moscow calendar year.
+        Excludes pairs blocked in either direction. No comment text is returned.
+      operationId: getYearRecap
+      security:
+        - BearerAuth: ["user", "admin"]
+      responses:
+        '200':
+          description: The caller's recap, including an empty array if there are no hugs
+          headers:
+            Cache-Control:
+              required: true
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [hugs]
+                properties:
+                  hugs:
+                    type: array
+                    items: { $ref: '#/components/schemas/RecapHug' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
   /users/search:
     get:
       summary: Search users (supports @username prefix)
