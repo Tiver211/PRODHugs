@@ -62,15 +62,16 @@ See `backend/AGENTS.md` for full backend details. Key points:
 
 - **Go module** is still named `go-service-template` — use that in imports.
 - **Generated code — do not hand-edit**:
-  - `internal/transport/http/v1/api.gen.go` (from `oapi-codegen`)
+  - `internal/transport/http/{v1,v2}/api.gen.go` (from `oapi-codegen`)
   - `internal/db/sqlc/storage/` (from `sqlc`)
 - **Codegen commands** (run from `backend/`):
-  - `oapi-codegen -config oapi-codegen.yml api/openapi.yaml` — after editing OpenAPI spec
+  - `./oapi-codegen -config oapi-codegen.yml api/openapi.yaml` — after editing the v1 spec
+  - `./oapi-codegen -config oapi-codegen-v2.yml api/openapi-v2.yaml` — after editing the v2 spec
   - `sqlc generate -f internal/db/sqlc/sqlc.yaml` — after editing SQL queries or migrations
 - **New migration**: `goose -dir internal/db/migrations create -s {name} sql`
 - **Migrations auto-run** on app startup (embedded goose).
 - **Architecture**: `transport/http` -> `service` -> `repository` -> `db/sqlc/storage`
-- **Nix flake** provides all dev tools (`sqlc`, `goose`, `oapi-codegen`, `air`, `golangci-lint`). Without Nix, install them manually.
+- **Nix flake** provides all dev tools (`sqlc`, `goose`, `air`, `golangci-lint`). Without Nix, install them manually.
 - **No tests exist** — zero `_test.go` files.
 - **Swagger UI** at `/api/v1/swagger/`, OpenAPI spec at `/api/v1/openapi.json`.
 - **WebSocket** endpoint at `/api/v1/ws` — defined outside OpenAPI spec, registered directly in `app.go`.

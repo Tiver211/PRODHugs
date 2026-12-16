@@ -143,10 +143,10 @@ hint_for() {
             echo "Линтер указал на конкретные строки — они уже подсвечены в диффе PR, посмотрите Files changed."
             ;;
         oapi_v1)
-            echo "Спека v1 расходится с кодогеном. \`cd backend && go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.5.1 -config oapi-codegen.yml api/openapi.yaml\`, потом \`git add internal/transport/http/v1/api.gen.go\`. Вручную туда лучше не заходить."
+            echo "Спека v1 расходится с кодогеном. \`cd backend && ./oapi-codegen -config oapi-codegen.yml api/openapi.yaml\`, потом \`git add internal/transport/http/v1/api.gen.go\`. Вручную туда лучше не заходить."
             ;;
         oapi_v2)
-            echo "Спека v2 расходится. \`cd backend && oapi-codegen -config oapi-codegen-v2.yml api/openapi-v2.yaml\`, потом \`git add internal/transport/http/v2/api.gen.go\`."
+            echo "Спека v2 расходится. \`cd backend && ./oapi-codegen -config oapi-codegen-v2.yml api/openapi-v2.yaml\`, потом \`git add internal/transport/http/v2/api.gen.go\`."
             ;;
         sqlc)
             echo "SQL поменялся, а сгенерированный код — нет. \`cd backend && sqlc generate -f internal/db/sqlc/sqlc.yaml\`."
@@ -174,8 +174,8 @@ hint_for() {
 fix_command() {
     case "$1" in
         gofmt)   echo "(cd backend && gofmt -w .)" ;;
-        oapi_v1) echo "(cd backend && go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.5.1 -config oapi-codegen.yml api/openapi.yaml)" ;;
-        oapi_v2) echo "(cd backend && oapi-codegen -config oapi-codegen-v2.yml api/openapi-v2.yaml)" ;;
+        oapi_v1) echo "(cd backend && ./oapi-codegen -config oapi-codegen.yml api/openapi.yaml)" ;;
+        oapi_v2) echo "(cd backend && ./oapi-codegen -config oapi-codegen-v2.yml api/openapi-v2.yaml)" ;;
         sqlc)    echo "(cd backend && sqlc generate -f internal/db/sqlc/sqlc.yaml)" ;;
         eslint)  echo "(cd frontend && bun run lint:eslint --fix)" ;;
         *)       echo "" ;;

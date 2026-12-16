@@ -179,7 +179,6 @@ jobs:
         # golangci-lint must be compiled with a Go toolchain >= the project's
         # go.mod (1.27). Pre-built binaries lag, so we go install from source.
         run: |
-          go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.7.0
           go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
@@ -243,8 +242,7 @@ jobs:
         id: oapi_v1
         continue-on-error: true
         run: |
-          # The legacy v1 API still uses the 2.5.1 generated interfaces.
-          go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.5.1 -config oapi-codegen.yml api/openapi.yaml
+          ./oapi-codegen -config oapi-codegen.yml api/openapi.yaml
           if ! git diff --exit-code -- internal/transport/http/v1/api.gen.go; then
             {
               echo "internal/transport/http/v1/api.gen.go is out of sync with api/openapi.yaml."
@@ -258,7 +256,7 @@ jobs:
         id: oapi_v2
         continue-on-error: true
         run: |
-          oapi-codegen -config oapi-codegen-v2.yml api/openapi-v2.yaml
+          ./oapi-codegen -config oapi-codegen-v2.yml api/openapi-v2.yaml
           if ! git diff --exit-code -- internal/transport/http/v2/api.gen.go; then
             {
               echo "internal/transport/http/v2/api.gen.go is out of sync with api/openapi-v2.yaml."

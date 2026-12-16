@@ -4,7 +4,7 @@ info:
   version: 2.0.0
   description: |
     v2 surface for the PRODHugs platform. Spec-first, generated through
-    `oapi-codegen` exactly like v1 (`oapi-codegen -config oapi-codegen-v2.yml
+    `oapi-codegen` exactly like v1 (`./oapi-codegen -config oapi-codegen-v2.yml
     api/openapi-v2.yaml`). Handlers live in `internal/transport/http/v2/`.
 
     v2 endpoints, on top of the v1 service layer:
@@ -78,6 +78,7 @@ components:
         kind: { type: string }
         comment: { type: boolean, description: Whether a comment was attached }
 
+    # x-omitempty preserves the existing v2 JSON shape for unset optional nullable fields.
     UserListItem:
       type: object
       required:
@@ -93,17 +94,17 @@ components:
         username: { type: string }
         role: { type: string }
         gender: { $ref: '#/components/schemas/Gender' }
-        display_name: { type: string, nullable: true }
-        tag: { type: string, nullable: true }
-        special_tag: { type: string, nullable: true }
+        display_name: { type: string, nullable: true, x-omitempty: true }
+        tag: { type: string, nullable: true, x-omitempty: true }
+        special_tag: { type: string, nullable: true, x-omitempty: true }
         is_telegram_linked: { type: boolean }
         is_recently_active: { type: boolean }
-        avg_response_time: { type: number, nullable: true }
-        promoted_until: { type: string, format: date-time, nullable: true }
-        promotion_message: { type: string, nullable: true }
+        avg_response_time: { type: number, nullable: true, x-omitempty: true }
+        promoted_until: { type: string, format: date-time, nullable: true, x-omitempty: true }
+        promotion_message: { type: string, nullable: true, x-omitempty: true }
         promotion_bid: { type: integer }
         vip_remaining_seconds: { type: integer }
-        vip_cooldown_until: { type: string, format: date-time, nullable: true }
+        vip_cooldown_until: { type: string, format: date-time, nullable: true, x-omitempty: true }
 
     IntimacyInfo:
       type: object
@@ -118,7 +119,7 @@ components:
         raw_score: { type: integer }
         tier: { type: integer }
         tier_name: { type: string }
-        next_tier_at: { type: integer, nullable: true }
+        next_tier_at: { type: integer, nullable: true, x-omitempty: true }
         cooldown_reduction_pct: { type: integer }
         available_hug_types:
           type: array
@@ -141,9 +142,9 @@ components:
         username: { type: string }
         role: { type: string }
         gender: { $ref: '#/components/schemas/Gender' }
-        display_name: { type: string, nullable: true }
-        tag: { type: string, nullable: true }
-        special_tag: { type: string, nullable: true }
+        display_name: { type: string, nullable: true, x-omitempty: true }
+        tag: { type: string, nullable: true, x-omitempty: true }
+        special_tag: { type: string, nullable: true, x-omitempty: true }
         hugs_given: { type: integer }
         hugs_received: { type: integer }
         total_hugs: { type: integer }
@@ -159,6 +160,7 @@ components:
           type: string
           format: date-time
           nullable: true
+          x-omitempty: true
 
     UserNote:
       type: object
@@ -173,6 +175,7 @@ components:
         target_display_name:
           type: string
           nullable: true
+          x-omitempty: true
           description: Only present in the list endpoint.
         content:
           type: string
@@ -211,6 +214,7 @@ components:
           type: string
           format: date-time
           nullable: true
+          x-omitempty: true
           description: Timestamp of the last successful claim, if any.
 
 paths:
