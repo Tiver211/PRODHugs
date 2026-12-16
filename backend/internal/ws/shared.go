@@ -51,7 +51,11 @@ func (h *Hub) Connect(ctx context.Context, db *redis.Client, subscribe bool) err
 
 func (h *Hub) run(ctx context.Context, sub *redis.PubSub) {
 	defer close(h.done)
-	defer sub.Close()
+	defer func() {
+		if err := sub.Close(); err != nil {
+			slog.Warn("close WebSocket subscription", "error", err)
+		}
+	}()
 	key := presence + uuid.NewString()
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
