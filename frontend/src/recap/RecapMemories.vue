@@ -13,13 +13,10 @@ const props = defineProps<{
 const emit = defineEmits<{ accent: [step: number] }>()
 const quarter = defineModel<number>('quarter', { required: true })
 const reunited = defineModel<boolean>('reunited', { required: true })
-const { quarters, friends } = props.memories
+const { quarters, friends, leaders } = props.memories
 const first = props.memories.first!
 const reunion = props.memories.reunion
-const peaks = quarters.map((_, i) =>
-  friends.reduce((a, b) => (a.counts[i]! >= b.counts[i]! ? a : b)),
-)
-const leader = computed(() => peaks[quarter.value]!)
+const leader = computed(() => leaders[quarter.value]!)
 const previousCount = computed(() => leader.value.counts[quarter.value - 1] ?? 0)
 const max = Math.max(...friends.flatMap((f) => f.counts))
 const x = (i: number) => 28 + 104 * i
@@ -57,7 +54,7 @@ function meet() {
     <div class="chart">
       <div class="legend">
         <span v-for="(person, i) in friends" :key="person.id" :class="'line' + i"
-          >{{ person.name }} <b>{{ person.counts[quarter] }}</b></span
+          ><span>{{ person.name }}</span> <b>{{ person.counts[quarter] }}</b></span
         >
       </div>
       <svg viewBox="0 0 368 240" aria-hidden="true">
@@ -155,6 +152,7 @@ h2 {
   letter-spacing: -0.03em;
 }
 p {
+  overflow-wrap: anywhere;
   position: absolute;
   inset: auto 0 2%;
   font-size: min(4.5cqw, 2.65cqh);
@@ -254,15 +252,22 @@ img {
 .line2 {
   color: #ffaf95;
 }
-.legend span {
+.line3 {
+  color: #85e7f9;
+}
+.legend > span {
+  display: flex;
+  gap: 1cqw;
   min-width: 0;
-  max-width: 32%;
+}
+.legend span span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .legend {
   display: flex;
+  gap: 2cqw;
   justify-content: space-between;
   font-size: 4.2cqw;
   letter-spacing: -0.04em;

@@ -1,5 +1,5 @@
 import hug from '@/assets/recap/newhug.png'
-import type { Summary } from './insights'
+import { cardDays, type Summary } from './insights'
 import { plural } from '../lib/utils'
 const mark = '/mark.svg?v=lotti'
 
@@ -137,13 +137,10 @@ export async function renderCard(recap: Summary): Promise<HTMLCanvasElement> {
   text(plural(total, 'объятие', 'объятия', 'объятий').split(' ')[1]!, 55, 507, 103)
   text(people === 1 ? 'вдвоём' : 'людей в круге · ' + people, 56, 603, 80, lilac, 750, 500)
 
-  const streak = recap.streak.length
   const stats = [
     [recap.invited, 'от меня'],
     [total - recap.invited, 'для меня'],
-    streak >= 3
-      ? [streak, plural(streak, 'день', 'дня', 'дней').split(' ')[1] + ' подряд']
-      : [recap.byDay.length, 'дней вместе'],
+    cardDays(recap),
   ] as const
   stats.forEach(([value, label], i) => {
     const x = 58 + i * 337

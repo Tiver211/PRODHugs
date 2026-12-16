@@ -49,6 +49,11 @@ export function summarize(history: Hug[], year = 2026) {
     total: rows.length,
     sent: rows.filter((h) => h.sent).length,
   }))
+  const quarters = ['Янв — мар', 'Апр — июн', 'Июл — сен', 'Окт — дек']
+  // Rank all friends before limiting the chart. Annual order breaks quarterly ties.
+  const leaders = friends.length
+    ? quarters.map((_, i) => friends.reduce((a, b) => (a.counts[i]! >= b.counts[i]! ? a : b)))
+    : []
   const top = friends[0]
   const first = hugs[0]
   const firstPerson = friends.find((f) => f.id === first?.friendId)
@@ -112,7 +117,9 @@ export function summarize(history: Hug[], year = 2026) {
     weekends: histogram(hugs.filter(off), 24, hourOf),
     musicStats: { months, invited, streak: length, peakHour },
     memories: {
-      friends: friends.slice(0, 3),
+      quarters,
+      leaders,
+      friends: [...new Set(leaders)],
       first: first
         ? {
             name: first.friend,
@@ -122,11 +129,17 @@ export function summarize(history: Hug[], year = 2026) {
           }
         : undefined,
       reunion,
-      quarters: ['Янв — мар', 'Апр — июн', 'Июл — сен', 'Окт — дек'],
     },
   }
 }
 export type Summary = ReturnType<typeof summarize>
+
+export function cardDays({ streak, byDay }: Summary) {
+  const consecutive = streak.length >= 3
+  const days = consecutive ? streak.length : byDay.length
+  const unit = plural(days, 'день', 'дня', 'дней').split(' ')[1]
+  return [days, unit + (consecutive ? ' подряд' : ' вместе')] as const
+}
 
 // Pick the strongest story per theme first, then order by narrative position.
 export function makeStories(d: Summary): Story[] {
@@ -171,14 +184,17 @@ export function makeStories(d: Summary): Story[] {
   const nightDates = new Set(nocturnal.map((h) => dayId(h.day) - (hourOf(h) < 5 ? 1 : 0)))
   const late = group(nocturnal, (h) => h.friendId).sort((a, b) => b.length - a.length)[0]
   const weekend = hugs.filter(off).length
-  const mostFriends = Math.max(...byDay.map((rows) => new Set(rows.map((h) => h.friendId)).size))
-  const favoriteDay = byDay.find(
-    (rows) => new Set(rows.map((h) => h.friendId)).size === mostFriends,
-  )!
-  const topQuarter = memories.friends
-  const leaders = memories.quarters.map((_, i) =>
-    topQuarter.reduce((a, b) => (a.counts[i]! >= b.counts[i]! ? a : b)),
-  )
+  const favoriteDay = byDay
+    .map((rows) => ({ rows, people: new Map(rows.map((h) => [h.friendId, h.friend])) }))
+    .reduce((a, b) => (a.people.size >= b.people.size ? a : b))
+  const mostFriends = favoriteDay.people.size
+  const names = new Map<string, number>()
+  for (const name of favoriteDay.people.values()) names.set(name, (names.get(name) ?? 0) + 1)
+  const partyNames = [...names]
+    .slice(0, 3)
+    .map(([name, count]) => (count === 1 ? name : `${name} × ${count}`))
+    .join(', ')
+  const partySize = plural(mostFriends, 'человек', 'человека', 'человек')
   const frequent = group(hugs, (h) => h.kind).sort((a, b) => b.length - a.length)[0]!
   const kind = hugTypeLabel(frequent[0]!.kind).toLowerCase()
   const pct = (v: number) => Math.round((v * 100) / n) + '%'
@@ -209,10 +225,10 @@ export function makeStories(d: Summary): Story[] {
       : undefined,
   )
   offer(
-    topQuarter.length === 3 &&
+    people >= 3 &&
       active >= 6 &&
-      leaders.every((f, i) => f.counts[i]! > 0) &&
-      new Set(leaders).size >= 2,
+      memories.leaders.every((f, i) => f.counts[i]! > 0) &&
+      memories.friends.length >= 2,
     'seasons',
     'change',
     5,
@@ -315,9 +331,9 @@ export function makeStories(d: Summary): Story[] {
     {
       art: 'orbit',
       value: String(mostFriends),
-      unit: 'разных людей',
-      body: `${dateLabel(favoriteDay[0]!.day)} в твоём круге было сразу ${mostFriends} разных людей. Это твой рекорд за день.`,
-      detail: `За этот день у тебя ${hugsText(favoriteDay.length)}. Вот кто был рядом — ${[...new Set(favoriteDay.map((h) => h.friend))].slice(0, 3).join(', ')}.`,
+      unit: partySize.split(' ')[1] + ' за день',
+      body: `${dateLabel(favoriteDay.rows[0]!.day)} в твоём круге — сразу ${partySize}. Это твой рекорд за день.`,
+      detail: `За этот день у тебя ${hugsText(favoriteDay.rows.length)}. Рядом были ${partyNames}${names.size > 3 ? ' и другие' : ''}.`,
     },
   )
   offer(active === 12, 'year', 'habit', 8, 81, 4, 'Ни месяца врозь', {
@@ -338,7 +354,7 @@ export function makeStories(d: Summary): Story[] {
     {
       art: 'echo',
       value: String(exchanges),
-      unit: 'раз из ' + (pair - 1),
+      unit: times(exchanges).split(' ')[1] + ' из ' + (pair - 1),
       body: `Ты и ${friend.name} почти всегда звали друг друга по очереди. Вот сколько раз менялся инициатор.`,
       detail: `Ты и ${friend.name}. Всего у вас ${hugsText(pair)}, а инициатива переходила из рук в руки ${times(exchanges)}.`,
     },
@@ -450,7 +466,7 @@ export function makeStories(d: Summary): Story[] {
               title,
               art: 'calendar',
               value: String(nightDates.size),
-              unit: 'ночей с объятиями',
+              unit: plural(nightDates.size, 'ночь', 'ночи', 'ночей').split(' ')[1] + ' с объятиями',
               body: `Первая такая ночь — ${dateLabel(nocturnal[0]!.day)}. На часах ${nocturnal[0]!.time}, а по ту сторону экрана — ${nocturnal[0]!.friend}.`,
             }
           : {

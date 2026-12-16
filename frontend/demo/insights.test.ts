@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import type { Hug } from '../src/recap/types'
 import { profiles } from '../src/recap/fixtures'
-import { makeStories, summarize } from '../src/recap/insights'
+import { cardDays, makeStories, summarize } from '../src/recap/insights'
 
 const hug = (day: string, friend = 'Друг'): Hug => ({
   day,
@@ -53,4 +53,45 @@ test('namesakes are separate people and cannot create a false reunion', () => {
   expect(d.people).toBe(2)
   expect(d.memories.first?.together).toBe(1)
   expect(d.memories.reunion).toBeUndefined()
+})
+
+test('the chart includes all quarterly leaders even outside the annual top three', () => {
+  const rows = [
+    [2, 7, 2, 2],
+    [3, 2, 6, 1],
+    [2, 2, 1, 6],
+    [8, 0, 0, 0],
+  ].flatMap((counts, id) =>
+    counts.flatMap((count, quarter) =>
+      Array.from({ length: count }, (_, i) => {
+        const month = String(quarter * 3 + (i % 3) + 1).padStart(2, '0')
+        return hug(`2026-${month}-01`, String(id))
+      }),
+    ),
+  )
+  const { leaders, friends } = summarize(rows).memories
+  expect(ids(rows)).toContain('seasons')
+  expect(leaders.map((person) => person.id)).toEqual(['3', '0', '1', '2'])
+  expect(friends).toEqual(leaders)
+  expect(leaders[0]?.counts[0]).toBe(8)
+})
+
+test('the daily guest list counts namesakes once per person, not once per hug', () => {
+  const rows = ['a', 'b', 'c', 'c'].map((friendId) => ({ ...hug('2026-01-01', 'Саша'), friendId }))
+  const party = makeStories(summarize(rows)).find((story) => story.id === 'party')?.moment
+  expect(party?.value).toBe('3')
+  expect(party?.detail).toContain('Саша × 3')
+})
+
+test('the card and night story use Russian number agreement', () => {
+  const rows = ['2026-01-01', '2026-01-02', '2026-01-03'].map((day) => hug(day))
+  expect(cardDays(summarize(rows.slice(0, 1)))).toEqual([1, 'день вместе'])
+  expect(cardDays(summarize(rows.slice(0, 2)))).toEqual([2, 'дня вместе'])
+  expect(cardDays(summarize(rows))).toEqual([3, 'дня подряд'])
+  const night = Array.from({ length: 10 }, (_, i) => ({
+    ...hug('2026-01-01', String(i)),
+    time: '23:30',
+  }))
+  const signature = makeStories(summarize(night)).find((story) => story.id === 'signature')
+  expect(signature?.moment?.unit).toBe('ночь с объятиями')
 })
