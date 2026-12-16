@@ -24,7 +24,11 @@ func (a *App) runWorker(ctx context.Context, bot func(context.Context), jobs []p
 	if err != nil {
 		return fmt.Errorf("worker connection: %w", err)
 	}
-	defer conn.Close(context.Background())
+	defer func() {
+		if err := conn.Close(context.Background()); err != nil {
+			a.l.Warn("close worker connection", "error", err)
+		}
+	}()
 	if _, err = conn.Exec(ctx, "SELECT pg_advisory_lock($1)", workerLock); err != nil {
 		return fmt.Errorf("acquire worker lock: %w", err)
 	}

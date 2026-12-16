@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { defineAsyncComponent, ref, computed, onMounted, onUnmounted } from 'vue'
 import { useTicker } from '@/composables/useTicker'
 import {
   ArrowDownLeft,
@@ -37,6 +37,7 @@ import HugDetailModal from '@/components/HugDetailModal.vue'
 
 const auth = useAuthStore()
 const hugs = useHugsStore()
+const RecapBanner = defineAsyncComponent(() => import('@/recap/RecapBanner.vue'))
 
 const profile = ref<UserProfile | null>(null)
 const topStreaks = ref<TopStreakEntry[]>([])
@@ -253,6 +254,7 @@ onUnmounted(() => motion?.revert())
 </script>
 <template>
   <div ref="root" class="frame dashboard">
+    <RecapBanner />
     <section class="lead">
       <div class="intro">
         <p class="hello">
@@ -722,10 +724,10 @@ small,
 }
 .incoming {
   display: grid;
+  flex: 1;
   gap: 16px;
   scroll-margin-top: 16px;
   min-width: 0;
-  align-content: start;
 }
 .incoming :deep([data-slot='card-header']),
 .incoming :deep([data-slot='card-content']) {
@@ -757,17 +759,23 @@ small,
   width: 19px;
 }
 .records {
-  min-height: 305px;
-  max-height: 520px;
+  min-height: 220px;
   overflow: hidden;
 }
 .history-list {
   flex: 1;
   min-height: 0;
   margin-top: 8px;
+  padding-right: 10px;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: #55575d transparent;
+}
+@media (min-width: 920px) {
+  .history-list {
+    /* Let invitations and recommendations set the height of the shared grid row. */
+    contain: size;
+  }
 }
 .empty {
   margin: auto;

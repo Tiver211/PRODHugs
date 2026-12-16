@@ -256,6 +256,21 @@ if [ -n "$USER_B_ID" ]; then
     fi
 fi
 
+# Exercise Set-Cookie serialization through the generated v1 response writers.
+http_call refresh "$BASE/api/v1/auth/refresh" -X POST -b "$COOKIE_JAR" -c "$COOKIE_JAR"
+if [ "$refresh" = "200" ] && jq -e '.token | length > 0' "$refresh_body" >/dev/null &&
+    grep -q $'\trefresh_token\t' "$COOKIE_JAR"; then
+    report OK "refresh session after login"
+else
+    report FAIL "refresh session after login" "HTTP $refresh"
+fi
+http_call logout "$BASE/api/v1/auth/logout" -X POST -b "$COOKIE_JAR" -c "$COOKIE_JAR"
+if [ "$logout" = "200" ] && ! grep -q $'\trefresh_token\t' "$COOKIE_JAR"; then
+    report OK "logout clears refresh cookie"
+else
+    report FAIL "logout clears refresh cookie" "HTTP $logout"
+fi
+
 # ── Final accounting ──────────────────────────────────────────────────────
 echo
 echo "SUMMARY: ${ok_count} OK, ${fails} FAIL"

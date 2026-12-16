@@ -13,6 +13,7 @@
 //	GET /api/v2/users/{usernameOrId}/profile
 //	                                       — profile lookup by UUID or username
 //	                                          (with optional leading "@").
+//	GET /api/v2/users/me/recap/2026        — completed hugs for the caller.
 //	GET /api/v2/daily-reward/status        — read-only daily-reward status.
 //
 // v1 (/api/v1) remains as legacy.
@@ -32,6 +33,7 @@ import (
 
 // hugService is the subset of the v1 hug service consumed by v2 handlers.
 type hugService interface {
+	GetYearRecap(ctx context.Context, userID uuid.UUID) ([]models.RecapHug, error)
 	GetUserProfile(ctx context.Context, userID uuid.UUID, viewerID *uuid.UUID) (*models.User, *models.UserStats, *models.Balance, *models.MutualHugStats, bool, *models.IntimacyInfo, error)
 	SearchUsers(ctx context.Context, query string, viewerID uuid.UUID, limit, offset int32) ([]*models.User, error)
 	GetDailyRewardStatus(ctx context.Context, userID uuid.UUID) (bool, time.Time, int32, *time.Time, error)

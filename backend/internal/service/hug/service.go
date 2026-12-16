@@ -13,6 +13,7 @@ import (
 )
 
 type hugRepo interface {
+	ListRecapHugs2026(ctx context.Context, userID uuid.UUID) ([]models.RecapHug, error)
 	InsertHug(ctx context.Context, giverID, receiverID uuid.UUID, status, hugType string, comment *string) (*models.Hug, error)
 	AcceptHug(ctx context.Context, hugID, receiverID uuid.UUID, streakTier string) (*models.Hug, error)
 	DeclineHug(ctx context.Context, hugID, receiverID uuid.UUID) (*models.Hug, error)

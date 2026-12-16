@@ -52,14 +52,15 @@ internal/
 ## Code Generation
 
 **Generated files (do not hand-edit):**
-- `internal/transport/http/v1/api.gen.go`
+- `internal/transport/http/{v1,v2}/api.gen.go`
 - `internal/db/sqlc/storage/`
 
 **Regenerate after changes:**
 
 ```sh
-# After editing api/openapi.yaml
-oapi-codegen -config oapi-codegen.yml api/openapi.yaml
+# Run the matching command from backend/. The wrapper pins the generator used in CI.
+./oapi-codegen -config oapi-codegen.yml api/openapi.yaml
+./oapi-codegen -config oapi-codegen-v2.yml api/openapi-v2.yaml
 
 # After editing SQL queries or migrations
 sqlc generate -f internal/db/sqlc/sqlc.yaml
@@ -135,4 +136,4 @@ migrations and simulates Telegram confirmation without contacting Telegram.
 
 ## Dev Tools
 
-A Nix flake (`.envrc` / `flake.nix`) provides all dev tools: `sqlc`, `goose`, `oapi-codegen`, `air`, `golangci-lint`. Without Nix, install them manually.
+A Nix flake (`.envrc` / `flake.nix`) provides all dev tools: `sqlc`, `goose`, `air`, `golangci-lint`. Without Nix, install them manually.

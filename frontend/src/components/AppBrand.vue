@@ -1,6 +1,6 @@
 <template>
   <RouterLink to="/" class="wordmark"
-    ><img src="/mark.svg" alt="" width="38" height="33" />PROD<span>нимашки</span></RouterLink
+    ><img src="/mark.svg?v=lotti" alt="" width="40" height="30" />PROD<span>нимашки</span></RouterLink
   >
 </template>
 <style scoped>
@@ -16,7 +16,7 @@
 }
 .wordmark img {
   margin-right: 8px;
-  width: clamp(26px, 4vw, 38px);
-  transform: rotate(-9deg);
+  width: clamp(32px, 4vw, 40px);
+  height: auto;
 }
 </style>

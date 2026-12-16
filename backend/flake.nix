@@ -33,7 +33,7 @@
             sqlc
             goose
             go-swag
-            oapi-codegen
+            (writeShellScriptBin "oapi-codegen" (builtins.readFile ./oapi-codegen))
             go-task
           ];
 

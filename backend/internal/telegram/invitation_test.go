@@ -95,17 +95,17 @@ func TestInvitationEdit(t *testing.T) {
 						t.Errorf("edited invitation = %q, want %q", got, want)
 					}
 					if scenario == "edit unavailable" {
-						fmt.Fprint(w, `{"ok":false,"error_code":400,"description":"message deleted"}`)
+						_, _ = fmt.Fprint(w, `{"ok":false,"error_code":400,"description":"message deleted"}`)
 						return
 					}
 				case strings.HasSuffix(r.URL.Path, "/answerCallbackQuery"):
 					answers++
-					fmt.Fprint(w, `{"ok":true,"result":true}`)
+					_, _ = fmt.Fprint(w, `{"ok":true,"result":true}`)
 					return
 				default:
 					t.Error("unexpected Telegram request")
 				}
-				fmt.Fprint(w, `{"ok":true,"result":{"message_id":42}}`)
+				_, _ = fmt.Fprint(w, `{"ok":true,"result":{"message_id":42}}`)
 			}))
 			defer srv.Close()
 			tg, err := tgbot.New("test", tgbot.WithSkipGetMe(), tgbot.WithServerURL(srv.URL))
@@ -120,7 +120,11 @@ func TestInvitationEdit(t *testing.T) {
 						t.Skip("requires disposable Valkey")
 					}
 					db := redis.NewClient(&redis.Options{Addr: addr})
-					t.Cleanup(func() { db.Close() })
+					t.Cleanup(func() {
+						if err := db.Close(); err != nil {
+							t.Error(err)
+						}
+					})
 					b.invitations.db = db
 				}
 				return b

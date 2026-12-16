@@ -88,7 +88,11 @@ func TestReplicas(t *testing.T) {
 	if err := a.dbPool.QueryRow(ctx, "INSERT INTO users(username,password,role) VALUES($1,'unused','user') RETURNING id", name).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	defer a.dbPool.Exec(ctx, "DELETE FROM users WHERE id=$1", id)
+	defer func() {
+		if _, err := a.dbPool.Exec(ctx, "DELETE FROM users WHERE id=$1", id); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	post := func(server, path, body string, want int) map[string]any {
 		t.Helper()
@@ -102,7 +106,11 @@ func TestReplicas(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer resp.Body.Close()
+		defer func() {
+			if err := resp.Body.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
 		if resp.StatusCode != want {
 			t.Fatalf("%s: got %d want %d", path, resp.StatusCode, want)
 		}
@@ -177,10 +185,10 @@ func TestReplicas(t *testing.T) {
 		}
 	}
 	first := connect(sa.URL)
-	defer first.Close()
+	defer func() { _ = first.Close() }() // Also closed early to test disconnects.
 	read(first, "online_users")
 	second := connect(sb.URL)
-	defer second.Close()
+	defer func() { _ = second.Close() }() // Also closed early to test disconnects.
 	read(second, "online_users")
 	worker.hub.SendToUser(id, "private", nil)
 	read(first, "private")
