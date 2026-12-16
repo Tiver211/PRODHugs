@@ -128,7 +128,15 @@ async function prepareCard() {
     const blob = await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob((value) => (value ? resolve(value) : reject(new Error('PNG encoding failed')))),
     )
-    if (!disposed) cardUrl.value = URL.createObjectURL(blob)
+    if (disposed) return
+    // The production img-src policy allows data: but blocks blob: previews.
+    const url = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result as string)
+      reader.onerror = () => reject(reader.error)
+      reader.readAsDataURL(blob)
+    })
+    if (!disposed) cardUrl.value = url
   } catch {
     failed.value = true
     if (!disposed && scene.value === last) toast.error('Не удалось подготовить карточку')
@@ -141,7 +149,6 @@ watch(scene, (index) => {
 })
 onUnmounted(() => {
   disposed = true
-  if (cardUrl.value) URL.revokeObjectURL(cardUrl.value)
 })
 function changeDay(value: boolean) {
   if (weekend.value === value) return
