@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useEventListener, usePreferredReducedMotion } from '@vueuse/core'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ArrowDown, ArrowUp, RotateCcw, Volume2, VolumeX, Download, X } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
-import { useAuthStore } from '@/stores/auth'
+import { profileFor } from '@/recap/demo'
 import { plural } from '@/lib/utils'
-import { recap as data, musicStats } from '@/recap/demo'
+import { summarize, makeStories, dateLabel, monthNames } from '@/recap/insights'
+import StoryMoment from '@/recap/StoryMoment.vue'
+import RecapMemories from '@/recap/RecapMemories.vue'
 import StoryArrow from '@/recap/StoryArrow.vue'
 import { drawSnow, renderCard } from '@/recap/art'
+import { enterStory } from '@/recap/motion'
 import { useSoundtrack } from '@/recap/useSoundtrack'
 import RibbonCanvas from '@/recap/RibbonCanvas.vue'
 import hug from '@/assets/recap/newhug.png'
@@ -16,47 +19,47 @@ import wave from '@/assets/recap/newwave.png'
 import friend from '@/assets/recap/newfriend.png'
 import face from '@/assets/recap/newface.png'
 
-const labels = [
-  'Обложка',
-  'Объятия',
-  'Друзья',
-  'Твой круг объятий',
-  'Месяцы',
-  'Время суток',
-  'Серия',
-  'Открытка',
-]
+const profile = profileFor(useRoute().query.profile)
+const name = profile.name
+const data = summarize(profile.hugs)
+const stories = makeStories(data)
+const labels = stories.map((item) => item.title)
 const router = useRouter()
 const last = labels.length - 1
 const months =
   'Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь'.split(' ')
-const auth = useAuthStore()
-const name = computed(() => auth.user?.display_name || auth.user?.username)
 const peak = (values: number[]) => values.indexOf(Math.max(...values))
 const total = data.months.reduce((sum, n) => sum + n, 0)
 const pairTotal = data.friend.sent + data.friend.received
-const streak = data.streak.end - data.streak.start + 1
+const streak = data.streak.length
 const bestMonth = peak(data.months)
 const month = ref(bestMonth)
 const selected = computed(() => data.months[month.value]!)
 const delta = computed(() => selected.value - (data.months[month.value - 1] ?? selected.value))
 const scene = ref(0)
+const current = computed(() => stories[scene.value]!)
+const preset = computed(() => current.value.preset)
+const quarter = ref(0)
+const reunited = ref(false)
 const weekend = ref(false)
 const hours = computed(() => (weekend.value ? data.weekends : data.weekdays))
 const hour = computed(() => peak(hours.value))
 const peakCount = computed(() => hours.value[hour.value] ?? 0)
-const sound = useSoundtrack(musicStats, scene)
+const sound = useSoundtrack(data.musicStats, preset)
 const { enabled, drift } = sound
 const reduced = usePreferredReducedMotion()
 const sky = ref<HTMLCanvasElement>()
 const page = ref<HTMLElement>()
 const count = ref(total)
 let frame = 0
+let stopEntrance: (() => void) | undefined
 let stopSnow: (() => void) | undefined
 onMounted(() => {
+  if (reduced.value !== 'reduce') stopEntrance = enterStory(page.value!, true)
   stopSnow = drawSnow(sky.value!, reduced.value === 'reduce')
 })
 onUnmounted(() => {
+  stopEntrance?.()
   stopSnow?.()
   cancelAnimationFrame(frame)
 })
@@ -66,11 +69,21 @@ function show(index: number) {
   scene.value = index
   sound.transition(forward)
 }
+watch(reduced, () => {
+  stopSnow?.()
+  if (sky.value) stopSnow = drawSnow(sky.value, reduced.value === 'reduce')
+  if (reduced.value === 'reduce') {
+    stopEntrance?.()
+    cancelAnimationFrame(frame)
+    count.value = total
+  }
+})
 watch(scene, (index, previous) => {
+  stopEntrance?.()
   cancelAnimationFrame(frame)
   count.value = total
   if (reduced.value === 'reduce') return
-  if (index === 1) {
+  if (current.value.id === 'count') {
     count.value = 0
     const start = performance.now()
     function tick(now: number) {
@@ -81,35 +94,13 @@ watch(scene, (index, previous) => {
     frame = requestAnimationFrame(tick)
   }
   nextTick(() => {
-    if (index !== scene.value) return
-    page.value
-      ?.querySelectorAll(
-        'h1,h2,p,.num,.year,img:not(.postcard),.bars i,.circle,.days,.pair span,.run span',
-      )
-      .forEach((el, i) => {
-        const art = el.tagName === 'IMG',
-          bar = el.tagName === 'I'
-        const from = bar
-          ? 'scaleY(.04)'
-          : art
-            ? `translateY(${index > previous ? 25 : -25}%) scale(.78)`
-            : 'translateY(' + (index > previous ? 42 : -42) + 'px)'
-        el.animate(
-          [
-            { transform: from, opacity: 0 },
-            { transform: getComputedStyle(el).transform, opacity: 1 },
-          ],
-          {
-            duration: art ? 710 : 510,
-            delay: i * (index === 3 ? 10 : 26),
-            fill: 'backwards',
-            easing: art ? 'cubic-bezier(.16,1.45,.42,1)' : 'cubic-bezier(.16,1,.3,1)',
-          },
-        )
-      })
+    if (index !== scene.value || !page.value || reduced.value === 'reduce') return
+    stopEntrance = enterStory(page.value, index > previous)
   })
 })
 function restart() {
+  quarter.value = 0
+  reunited.value = false
   weekend.value = false
   month.value = bestMonth
   show(0)
@@ -131,20 +122,20 @@ async function prepareCard() {
   preparing = true
   failed.value = false
   try {
-    const canvas = await renderCard(data.year, total, data.people)
+    const canvas = await renderCard(data)
     const blob = await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob((value) => (value ? resolve(value) : reject(new Error('PNG encoding failed')))),
     )
     if (!disposed) cardUrl.value = URL.createObjectURL(blob)
   } catch {
     failed.value = true
-    if (!disposed && scene.value === last) toast.error('Не удалось подготовить открытку')
+    if (!disposed && scene.value === last) toast.error('Не удалось подготовить карточку')
   } finally {
     preparing = false
   }
 }
 watch(scene, (index) => {
-  if (index >= last - 1) void prepareCard()
+  if (total && index >= last - 1) void prepareCard()
 })
 onUnmounted(() => {
   disposed = true
@@ -210,12 +201,13 @@ function swipe(e: TouchEvent) {
     <div
       id="film"
       :data-scene="scene"
+      :data-preset="preset"
       @touchstart.passive="beginSwipe"
       @touchmove.passive="drag"
       @touchcancel.passive="cancelSwipe"
       @touchend.passive="swipe"
     >
-      <RibbonCanvas :scene="scene" />
+      <RibbonCanvas :scene="preset" />
       <canvas class="snow" ref="sky" width="720" height="1350" aria-hidden="true" />
       <div class="progress">
         <button
@@ -239,7 +231,7 @@ function swipe(e: TouchEvent) {
         </div>
       </nav>
       <div ref="page" class="story-page" aria-live="polite">
-        <section v-if="scene === 0" class="cover">
+        <section v-if="current.id === 'cover'" class="cover">
           <img class="mascot" alt="Лотти раскрывает лапки для объятий" :src="hug" @click="bounce" />
           <div class="intro">
             <p>{{ name }}, твой</p>
@@ -247,35 +239,59 @@ function swipe(e: TouchEvent) {
             <div class="year">{{ data.year }}</div>
           </div>
         </section>
-        <section v-else-if="scene === 1" class="count">
+        <section v-else-if="current.id === 'empty'" class="cover">
+          <h2>Всё ещё впереди</h2>
+          <p>За этот год пока нет объятий. Лотти уже ждёт тебя!</p>
+          <img class="mascot" :src="hug" alt="Лотти" />
+        </section>
+        <section v-else-if="current.moment" :key="current.id">
+          <StoryMoment :moment="current.moment" @accent="drift" />
+        </section>
+        <section v-else-if="current.id === 'count'" class="count">
           <div class="num" :aria-label="String(total)">{{ count }}</div>
           <img class="metal" alt="" :src="face" /><img class="metal small" alt="" :src="face" />
           <div class="caption">
-            <h2>объятий<br />за год</h2>
+            <h2>{{ plural(total, 'объятие', 'объятия', 'объятий').split(' ')[1] }}<br />за год</h2>
             <p>
-              {{ data.invited }} раз ты позвал обняться. Ещё {{ total - data.invited }} раз позвали
-              тебя.
+              Ты позвал обняться {{ plural(data.invited, 'раз', 'раза', 'раз') }}. Тебя позвали
+              {{ plural(total - data.invited, 'раз', 'раза', 'раз') }}.
             </p>
           </div>
         </section>
-        <section v-else-if="scene === 2" class="duo">
-          <h2>Чаще всего<br />с {{ data.friend.instrumental }}</h2>
+        <section
+          v-else-if="current.id === 'first' || current.id === 'seasons' || current.id === 'reunion'"
+          :key="current.id"
+        >
+          <RecapMemories
+            :story="current.id"
+            :memories="data.memories"
+            v-model:quarter="quarter"
+            v-model:reunited="reunited"
+            @accent="drift"
+          />
+        </section>
+        <section v-else-if="current.id === 'duo'" class="duo">
+          <h2>Ты и<br />{{ data.friend.name }}</h2>
           <div class="pair">
             <img class="mascot" alt="" :src="wave" @click="bounce" />
             <img class="mascot" alt="" :src="friend" @click="bounce" />
             <span
-              ><b>{{ data.friend.sent }}</b> раз позвал ты</span
+              ><b>{{ data.friend.sent }}</b> от тебя</span
             >
             <span
-              ><b>{{ data.friend.received }}</b> раз {{ data.friend.name }}</span
+              ><b>{{ data.friend.received }}</b> в ответ</span
             >
           </div>
           <p>
-            Вы с {{ data.friend.instrumental }} обнялись <strong>{{ pairTotal }} раз</strong>. Это
-            каждое пятое твоё объятие за год!
+            Вы обнялись <strong>{{ plural(pairTotal, 'раз', 'раза', 'раз') }}</strong>.
+            {{
+              pairTotal === total
+                ? 'Все твои объятия в этом году были с одним человеком.'
+                : 'Это ' + Math.round((pairTotal / total) * 100) + '% всех твоих объятий за год!'
+            }}
           </p>
         </section>
-        <section v-else-if="scene === 3" class="insight friends">
+        <section v-else-if="current.id === 'friends'" class="insight friends">
           <h2>Твой круг<br />объятий</h2>
           <div class="people" aria-hidden="true">
             <img
@@ -287,13 +303,21 @@ function swipe(e: TouchEvent) {
             />
           </div>
           <p>
-            Ты обнялся с {{ data.people }} людьми. С <strong>{{ data.repeated }} из них</strong> вы
-            обнялись ещё хотя бы раз, а с <b>{{ data.people - data.repeated }}</b> пока только
-            однажды.
+            Всего в твоём круге
+            <strong>{{ plural(data.people, 'человек', 'человека', 'человек') }}</strong>.
+            {{
+              data.repeated === data.people
+                ? 'С каждым вы обнялись больше одного раза.'
+                : 'Повторных встреч — с ' +
+                  data.repeated +
+                  '. Только одно объятие — с ' +
+                  (data.people - data.repeated) +
+                  '.'
+            }}
           </p>
         </section>
-        <section v-else-if="scene === 4" class="month">
-          <h2>Теплее всего<br />было в марте</h2>
+        <section v-else-if="current.id === 'month'" class="month">
+          <h2>Теплее всего<br />было в {{ monthNames[bestMonth] }}</h2>
           <div class="bars">
             <button
               v-for="(v, i) in data.months"
@@ -315,19 +339,33 @@ function swipe(e: TouchEvent) {
           <p>
             {{ months[month] }}, {{ plural(selected, 'объятие', 'объятия', 'объятий') }}.
             <template v-if="month === data.bestDay.month"
-              >{{ data.bestDay.date }} ты обнялся {{ data.bestDay.count }} раз. Это твой рекорд за
+              >{{ data.bestDay.date }} ты обнялся
+              {{ plural(data.bestDay.count, 'раз', 'раза', 'раз') }}. Это твой рекорд за
               день!</template
             >
             <template v-else-if="delta"
               >На {{ Math.abs(delta) }} {{ delta > 0 ? 'больше' : 'меньше' }}, чем месяцем
               раньше.</template
             >
-            <template v-else>С этого всё началось.</template>
+            <template v-else>{{
+              month === 0 ? 'Первый месяц года.' : 'Столько же, сколько месяцем раньше.'
+            }}</template>
           </p>
         </section>
-        <section v-else-if="scene === 5" class="insight clock">
-          <h2 v-if="weekend">После<br />обеда</h2>
-          <h2 v-else>Перед<br />сном</h2>
+        <section v-else-if="current.id === 'clock'" class="insight clock">
+          <h2>
+            {{
+              hour < 5
+                ? 'Глубокой ночью'
+                : hour < 11
+                  ? 'С утра'
+                  : hour < 17
+                    ? 'После обеда'
+                    : hour < 21
+                      ? 'Под вечер'
+                      : 'Перед сном'
+            }}
+          </h2>
           <button
             class="circle"
             :aria-label="weekend ? 'Показать будни' : 'Показать выходные'"
@@ -357,23 +395,22 @@ function swipe(e: TouchEvent) {
               <button :aria-pressed="weekend" @click="changeDay(true)">Выходные</button>
             </div>
             <p>
-              Чаще всего ты обнимался <strong>с {{ hour }}:00 до {{ hour + 1 }}:00</strong>. На этот
-              час пришлось {{ plural(peakCount, 'объятие', 'объятия', 'объятий') }}.
+              Чаще всего ты обнимался <strong>с {{ hour }}:00 до {{ (hour + 1) % 24 }}:00</strong>.
+              На этот час пришлось {{ plural(peakCount, 'объятие', 'объятия', 'объятий') }}.
             </p>
           </div>
         </section>
-        <section v-else-if="scene === 6" class="insight streak">
-          <h2>Две недели<br />без пропусков</h2>
+        <section v-else-if="current.id === 'streak'" class="insight streak">
+          <h2>{{ plural(streak, 'день', 'дня', 'дней') }}<br />подряд</h2>
           <div class="run">
-            <span v-for="i in streak" :key="i">{{ data.streak.start + i - 1 }}</span><img
-              :src="face"
-              alt=""
-            />
+            <span v-for="day in data.streak.days.slice(0, 14)" :key="day">{{
+              Number(day.slice(-2))
+            }}</span><img :src="face" alt="" />
           </div>
           <p>
-            С {{ data.streak.start }} по {{ data.streak.end }} {{ data.streak.month }} ты обнимался
-            <strong>каждый день</strong>. За эти две недели набралось
-            {{ data.streak.count }} объятий с {{ data.streak.people }} людьми.
+            С {{ dateLabel(data.streak.days[0]!) }} по {{ dateLabel(data.streak.days.at(-1)!) }} ты
+            обнимался <strong>каждый день</strong>. За это время у тебя
+            {{ plural(data.streak.count, 'объятие', 'объятия', 'объятий') }}.
           </p>
         </section>
         <section v-else class="final">
@@ -385,10 +422,18 @@ function swipe(e: TouchEvent) {
             :alt="`Итоги ${data.year}. ${total} объятий, ${data.people} человек, рекорд за день — ${data.bestDay.count}.`"
           />
           <button v-else-if="failed" @click="prepareCard">Попробовать снова</button>
-          <p v-else>Собираем открытку…</p>
+          <p v-else>Собираем карточку…</p>
+          <div class="card-actions">
+            <button class="step" aria-label="Назад" @click="show(scene - 1)">
+              <ArrowUp :size="22" />
+            </button>
+            <a v-if="cardUrl" class="go" :download="`prodhugs-${data.year}.png`" :href="cardUrl"
+              >Скачать карточку<Download :size="20"
+            /></a>
+          </div>
         </section>
       </div>
-      <footer>
+      <footer v-if="scene < last || !total">
         <button v-if="scene > 0" class="step" aria-label="Назад" @click="show(scene - 1)">
           <ArrowUp :size="22" />
         </button>
@@ -400,9 +445,6 @@ function swipe(e: TouchEvent) {
         >
           <span v-if="scene === 0">Дальше</span><ArrowDown :size="22" />
         </button>
-        <a v-else-if="cardUrl" class="go" :download="`prodhugs-${data.year}.png`" :href="cardUrl"
-          >Скачать открытку<Download :size="20"
-        /></a>
       </footer>
     </div>
     <StoryArrow direction="next" :disabled="scene === last" @click="show(scene + 1)" />

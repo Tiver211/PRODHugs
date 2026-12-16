@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { defineAsyncComponent, ref, computed, onMounted, onUnmounted } from 'vue'
 import { useTicker } from '@/composables/useTicker'
 import {
   ArrowDownLeft,
@@ -18,9 +18,6 @@ import {
 import { gsap } from 'gsap'
 import { useOnlineStore } from '@/stores/online'
 import heart from '@/assets/chrome-heart.webp'
-import { musicStats } from '@/recap/demo'
-import { primeCover } from '@/recap/coverAudio'
-import lotti from '@/assets/recap/newhug.png'
 import { toast } from 'vue-sonner'
 import { RouterLink } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -40,7 +37,10 @@ import HugDetailModal from '@/components/HugDetailModal.vue'
 
 const auth = useAuthStore()
 const hugs = useHugsStore()
-const showRecap = import.meta.env.MODE === 'recap-demo'
+const RecapBanner =
+  import.meta.env.MODE === 'recap-demo'
+    ? defineAsyncComponent(() => import('@/recap/RecapBanner.vue'))
+    : null
 
 const profile = ref<UserProfile | null>(null)
 const topStreaks = ref<TopStreakEntry[]>([])
@@ -257,17 +257,7 @@ onUnmounted(() => motion?.revert())
 </script>
 <template>
   <div ref="root" class="frame dashboard">
-    <RouterLink
-      v-if="showRecap"
-      class="recap"
-      to="/year/2026"
-      @click="primeCover($event, musicStats)"
-    >
-      <img :src="lotti" alt="" />
-      <strong>Твой год объятий <em>2026</em></strong>
-      <span>Смотреть итоги</span>
-      <ArrowRight :size="23" />
-    </RouterLink>
+    <RecapBanner v-if="RecapBanner" />
     <section class="lead">
       <div class="intro">
         <p class="hello">
@@ -471,85 +461,6 @@ onUnmounted(() => motion?.revert())
   top: 0;
   right: 0;
   outline: 2px solid #101112;
-}
-.recap {
-  display: flex;
-  align-items: center;
-  gap: clamp(10px, 1.5vw, 22px);
-  margin-top: clamp(16px, 2vw, 30px);
-  padding: 0 clamp(16px, 2vw, 30px);
-  overflow: hidden;
-  border: 1px solid #dcd3ff38;
-  border-radius: 20px;
-  background: radial-gradient(ellipse 180px 100px at 5% 90%, #dcd3ff45, transparent), #1c1c23;
-  -webkit-tap-highlight-color: transparent;
-}
-.recap img {
-  width: clamp(64px, 9vw, 104px);
-  margin-block: 6px -6px;
-  transform: rotate(-10deg);
-  image-rendering: pixelated;
-}
-.recap strong {
-  font-size: clamp(18px, 2.2vw, 30px);
-  line-height: 1.05;
-  letter-spacing: -0.045em;
-  padding-block: 14px;
-  margin-right: auto;
-}
-.recap span {
-  color: #dcd3ff;
-  font-weight: 600;
-}
-.recap svg {
-  color: var(--acid);
-  flex: none;
-}
-.recap:is(:hover, :focus-visible) {
-  border-color: var(--acid);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .recap {
-    transition:
-      border-color 280ms,
-      background-color 280ms;
-  }
-  .recap img {
-    transform-origin: 50% 75%;
-    transition: transform 480ms cubic-bezier(0.22, 1.65, 0.35, 1);
-  }
-  .recap svg,
-  .recap span {
-    transition:
-      transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
-      color 250ms;
-  }
-  .recap:is(:focus-visible, :active) img {
-    transform: translateY(-4px) rotate(6deg);
-  }
-  @media (hover: hover) {
-    .recap:hover {
-      background-color: #24242e;
-    }
-    .recap:hover img {
-      transform: translate(4px, -4px) rotate(6deg);
-    }
-    .recap:hover svg {
-      transform: translateX(7px);
-    }
-    .recap:hover span {
-      color: white;
-      transform: translateX(3px);
-    }
-  }
-}
-@media (max-width: 630px) {
-  .recap span {
-    display: none;
-  }
-  .recap em {
-    display: block;
-  }
 }
 .lead {
   display: grid;

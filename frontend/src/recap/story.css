@@ -41,12 +41,15 @@
   z-index: -1;
 }
 .ribbon {
-  mask-image: linear-gradient(transparent 6%, #000 34%, #000 64%, transparent 93%);
+  mask-image: linear-gradient(transparent 5%, #000 32%, #000 65%, transparent 93%);
+  mask-size: 100% 114%;
+  mask-position: 0 42%;
+  mask-repeat: no-repeat;
 }
-#film[data-scene='0'] .ribbon {
-  mask-image: linear-gradient(transparent 15%, #000 47%, #000 83%, transparent);
+#film[data-preset='0'] .ribbon {
+  mask-position: 0 -10%;
 }
-#film:is([data-scene='3'], [data-scene='5'], [data-scene='6']) .ribbon {
+#film:is([data-preset='3'], [data-preset='5'], [data-preset='6']) .ribbon {
   opacity: 0.52;
 }
 :where(#film) button,
@@ -147,14 +150,17 @@ footer {
 .go {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  flex: 1;
   border-radius: 32px;
   background: var(--lime);
   color: #101112;
   font-weight: 800;
   padding: 0 22px;
   gap: 14px;
-  height: 48px;
+  height: clamp(48px, 6.8cqh, 60px);
+  font-size: clamp(15px, 4.35cqw, 20px);
+  white-space: nowrap;
   letter-spacing: -0.035em;
 }
 @media (max-width: 680px) and (orientation: portrait),
@@ -176,8 +182,7 @@ footer {
   footer {
     justify-content: space-between;
   }
-  .forward,
-  .go {
+  .forward {
     margin-left: auto;
   }
   .step span {
@@ -266,7 +271,9 @@ strong {
   font-size: 45cqw;
   position: absolute;
   top: 18%;
-  left: 1%;
+  inset-inline: 0;
+  text-align: center;
+  padding-right: 0.09em;
   font-weight: 940;
   line-height: 0.9;
   letter-spacing: -0.09em;
@@ -490,21 +497,31 @@ strong {
   transform: scaleX(1);
 }
 .final {
+  bottom: calc(4cqh + var(--bottom));
   display: flex;
   flex-direction: column;
-  justify-content: space-evenly;
+  justify-content: center;
   align-items: center;
-  gap: 1.75cqh;
+  gap: clamp(12px, 2.4cqh, 24px);
 }
 .final h2 {
   width: 100%;
   font-size: min(9cqw, 5cqh);
 }
+.card-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  flex: none;
+}
 .postcard {
-  width: min(89cqw, 48cqh);
+  width: auto;
+  max-width: 100%;
+  height: auto;
   aspect-ratio: 4/5;
-  object-fit: contain;
   min-height: 0;
+  object-fit: contain;
   border-radius: 3cqw;
   box-shadow:
     0 0 0 1px #ffffff20,
@@ -530,13 +547,24 @@ strong {
   .days button::after {
     transition: transform 0.23s ease;
   }
+  .progress button:before {
+    transition: background-color 0.24s;
+  }
+  .ribbon {
+    transition:
+      opacity 0.78s ease-in-out,
+      mask-position 0.95s cubic-bezier(0.22, 0.68, 0.26, 1);
+  }
+  .bars i {
+    transition: background-color 0.24s;
+  }
   .postcard {
-    animation: reveal-card 550ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    animation: reveal-card 520ms cubic-bezier(0.2, 0.82, 0.22, 1.06) backwards;
   }
 }
 @keyframes reveal-card {
   from {
     opacity: 0;
-    transform: translateY(6%) scale(0.94);
+    transform: perspective(900px) translateY(5%) rotateX(12deg) rotateZ(-3deg) scale(0.93);
   }
 }

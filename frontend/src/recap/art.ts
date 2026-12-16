@@ -1,5 +1,6 @@
 import hug from '@/assets/recap/newhug.png'
-import { recap } from './demo'
+import type { Summary } from './insights'
+import { plural } from '../lib/utils'
 const mark = '/mark.svg?v=lotti'
 
 export function drawSnow(canvas: HTMLCanvasElement, reduced: boolean) {
@@ -82,11 +83,9 @@ function drawRibbon(ctx: CanvasRenderingContext2D) {
   ctx.fillRect(0, 0, 1080, 1350)
 }
 
-export async function renderCard(
-  year: number,
-  total: number,
-  people: number,
-): Promise<HTMLCanvasElement> {
+export async function renderCard(recap: Summary): Promise<HTMLCanvasElement> {
+  const { year, people } = recap
+  const total = recap.hugs.length
   const [mascot, logo] = await Promise.all([
     load(hug),
     load(mark),
@@ -114,7 +113,15 @@ export async function renderCard(
     ctx.font = weight + ' ' + size + 'px "Geist Variable"'
     const tracking = typeof value === 'number' ? (size > 100 ? 0.068 : 0.063) : 0.025
     ctx.letterSpacing = -size * tracking + 'px'
-    ctx.fillText(String(value), x, y, maxWidth)
+    // Canvas compresses glyphs horizontally when fillText receives a width limit.
+    const label = String(value)
+    const width = ctx.measureText(label).width
+    if (width > maxWidth) {
+      const fitted = Math.floor((size * maxWidth) / width)
+      ctx.font = weight + ' ' + fitted + 'px "Geist Variable"'
+      ctx.letterSpacing = -fitted * tracking + 'px'
+    }
+    ctx.fillText(label, x, y)
   }
   ctx.drawImage(logo, 52, 48, 79, 59)
   text('PRODнимашки', 144, 94, 46)
@@ -127,14 +134,16 @@ export async function renderCard(
   ctx.drawImage(mascot, -232, -253, 464, 506)
   ctx.restore()
   text(total, 42, 411, 315, lime, 900, 537)
-  text('объятий', 55, 507, 103)
-  text('с ' + people + ' людьми', 56, 603, 80, lilac, 750, 500)
+  text(plural(total, 'объятие', 'объятия', 'объятий').split(' ')[1]!, 55, 507, 103)
+  text(people === 1 ? 'вдвоём' : 'людей в круге · ' + people, 56, 603, 80, lilac, 750, 500)
 
-  const streak = recap.streak.end - recap.streak.start + 1
+  const streak = recap.streak.length
   const stats = [
     [recap.invited, 'позвал я'],
     [total - recap.invited, 'позвали меня'],
-    [streak, 'дней подряд'],
+    streak >= 3
+      ? [streak, plural(streak, 'день', 'дня', 'дней').split(' ')[1] + ' подряд']
+      : [recap.byDay.length, 'дней вместе'],
   ] as const
   stats.forEach(([value, label], i) => {
     const x = 58 + i * 337
