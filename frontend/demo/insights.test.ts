@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test'
-import { profiles, type Hug } from '../src/recap/fixtures'
+import type { Hug } from '../src/recap/types'
+import { profiles } from '../src/recap/fixtures'
 import { makeStories, summarize } from '../src/recap/insights'
 
 const hug = (day: string, friend = 'Друг'): Hug => ({
   day,
   friend,
+  friendId: friend,
   time: '17:30',
   sent: true,
   comment: false,
@@ -43,4 +45,12 @@ test('profiles have unique, stable sequences and consistent totals', () => {
     sequences.add(list.join())
   }
   expect(sequences.size).toBe(profiles.length)
+})
+
+test('namesakes are separate people and cannot create a false reunion', () => {
+  const rows = [hug('2026-01-01'), { ...hug('2026-10-01'), friendId: 'other' }]
+  const d = summarize(rows)
+  expect(d.people).toBe(2)
+  expect(d.memories.first?.together).toBe(1)
+  expect(d.memories.reunion).toBeUndefined()
 })

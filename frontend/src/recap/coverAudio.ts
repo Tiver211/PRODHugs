@@ -1,8 +1,7 @@
 import { score, type SoundtrackStats } from './score'
 
 // Play on the original user gesture, before the lazy route or its worker is ready.
-function openCover(stats: SoundtrackStats) {
-  const ctx = new AudioContext()
+function openCover(stats: SoundtrackStats, ctx = new AudioContext()) {
   const master = ctx.createGain()
   master.gain.value = 0.87
   master.connect(ctx.destination)
@@ -45,25 +44,34 @@ function openCover(stats: SoundtrackStats) {
 
 export type CoverAudio = ReturnType<typeof openCover>
 let pending: CoverAudio | undefined
+let unlocked: AudioContext | undefined
 let expiry: number | undefined
 
-export function primeCover(event: MouseEvent, stats: SoundtrackStats) {
-  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || pending) return
+export function releaseCover() {
+  clearTimeout(expiry)
+  void (pending?.ctx ?? unlocked)?.close()
+  pending = undefined
+  unlocked = undefined
+}
+
+export function primeCover(event: MouseEvent, stats?: SoundtrackStats) {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || pending || unlocked)
+    return
   try {
-    pending = openCover(stats)
-    void pending.ctx.resume().catch(() => {})
-    expiry = window.setTimeout(() => {
-      void pending?.ctx.close()
-      pending = undefined
-    }, 10000)
+    if (stats) pending = openCover(stats)
+    else unlocked = new AudioContext()
+    void (pending?.ctx ?? unlocked!).resume().catch(() => {})
+    expiry = window.setTimeout(releaseCover, 20000)
   } catch {
-    // The story can still play without audio.
+    releaseCover()
   }
 }
 
 export function takeCoverAudio(stats: SoundtrackStats) {
   clearTimeout(expiry)
   const audio = pending
+  const context = unlocked
   pending = undefined
-  return audio ?? openCover(stats)
+  unlocked = undefined
+  return audio ?? openCover(stats, context)
 }

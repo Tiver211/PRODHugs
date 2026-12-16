@@ -37,10 +37,7 @@ import HugDetailModal from '@/components/HugDetailModal.vue'
 
 const auth = useAuthStore()
 const hugs = useHugsStore()
-const RecapBanner =
-  import.meta.env.MODE === 'recap-demo'
-    ? defineAsyncComponent(() => import('@/recap/RecapBanner.vue'))
-    : null
+const RecapBanner = defineAsyncComponent(() => import('@/recap/RecapBanner.vue'))
 
 const profile = ref<UserProfile | null>(null)
 const topStreaks = ref<TopStreakEntry[]>([])
@@ -257,7 +254,7 @@ onUnmounted(() => motion?.revert())
 </script>
 <template>
   <div ref="root" class="frame dashboard">
-    <RecapBanner v-if="RecapBanner" />
+    <RecapBanner />
     <section class="lead">
       <div class="intro">
         <p class="hello">

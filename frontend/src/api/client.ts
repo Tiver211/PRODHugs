@@ -1,3 +1,4 @@
+import type { Hug as RecapHug } from '@/recap/types'
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import router from '@/router'
 import { clearAccessToken, getAccessToken, setAccessToken } from '@/lib/token'
@@ -260,6 +261,8 @@ export const adminApi = {
 // legacy.
 
 export const usersApiV2 = {
+  recap2026: (signal:AbortSignal) =>
+    apiV2.get<{hugs:RecapHug[]}>('/users/me/recap/2026',{signal,timeout:15000}),
   // q can include a leading "@" to filter by username substring only.
   search: (q = '', limit = 20, offset = 0) =>
     apiV2.get('/users/search', { params: { q, limit, offset } }),

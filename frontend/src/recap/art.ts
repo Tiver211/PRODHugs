@@ -139,8 +139,8 @@ export async function renderCard(recap: Summary): Promise<HTMLCanvasElement> {
 
   const streak = recap.streak.length
   const stats = [
-    [recap.invited, 'позвал я'],
-    [total - recap.invited, 'позвали меня'],
+    [recap.invited, 'от меня'],
+    [total - recap.invited, 'для меня'],
     streak >= 3
       ? [streak, plural(streak, 'день', 'дня', 'дней').split(' ')[1] + ' подряд']
       : [recap.byDay.length, 'дней вместе'],

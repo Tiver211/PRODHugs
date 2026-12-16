@@ -1,5 +1,5 @@
-import type { Hug } from './fixtures'
-import { plural } from '../lib/utils'
+import type { Hug } from './types'
+import { plural, hugTypeLabel } from '../lib/utils'
 
 export type Moment = {
   title: string
@@ -41,8 +41,9 @@ export function summarize(history: Hug[], year = 2026) {
     .sort((a, b) => (a.day + a.time).localeCompare(b.day + b.time))
   const months = histogram(hugs, 12, monthOf)
   const byDay = group(hugs, (h) => h.day)
-  const pairs = group(hugs, (h) => h.friend).sort((a, b) => b.length - a.length)
+  const pairs = group(hugs, (h) => h.friendId).sort((a, b) => b.length - a.length)
   const friends = pairs.map((rows) => ({
+    id: rows[0]!.friendId,
     name: rows[0]!.friend,
     counts: histogram(rows, 4, (h) => Math.floor(monthOf(h) / 3)),
     total: rows.length,
@@ -50,7 +51,7 @@ export function summarize(history: Hug[], year = 2026) {
   }))
   const top = friends[0]
   const first = hugs[0]
-  const firstPerson = friends.find((f) => f.name === first?.friend)
+  const firstPerson = friends.find((f) => f.id === first?.friendId)
   const best = byDay.reduce((a, b) => (a.length >= b.length ? a : b), [] as Hug[])
   let run = 0,
     start = 0,
@@ -79,7 +80,7 @@ export function summarize(history: Hug[], year = 2026) {
     length,
     days: byDay.slice(start, start + length).map((rows) => rows[0]!.day),
     count: series.length,
-    people: new Set(series.map((h) => h.friend)).size,
+    people: new Set(series.map((h) => h.friendId)).size,
   }
   const peakHour = hours.indexOf(Math.max(...hours))
   return {
@@ -168,18 +169,18 @@ export function makeStories(d: Summary): Story[] {
   const nocturnal = hugs.filter((h) => hourOf(h) >= 22 || hourOf(h) < 5)
   const nights = nocturnal.length
   const nightDates = new Set(nocturnal.map((h) => dayId(h.day) - (hourOf(h) < 5 ? 1 : 0)))
-  const late = group(nocturnal, (h) => h.friend).sort((a, b) => b.length - a.length)[0]
+  const late = group(nocturnal, (h) => h.friendId).sort((a, b) => b.length - a.length)[0]
   const weekend = hugs.filter(off).length
-  const mostFriends = Math.max(...byDay.map((rows) => new Set(rows.map((h) => h.friend)).size))
-  const favoriteDay = byDay.find((rows) => new Set(rows.map((h) => h.friend)).size === mostFriends)!
+  const mostFriends = Math.max(...byDay.map((rows) => new Set(rows.map((h) => h.friendId)).size))
+  const favoriteDay = byDay.find(
+    (rows) => new Set(rows.map((h) => h.friendId)).size === mostFriends,
+  )!
   const topQuarter = memories.friends
   const leaders = memories.quarters.map((_, i) =>
     topQuarter.reduce((a, b) => (a.counts[i]! >= b.counts[i]! ? a : b)),
   )
   const frequent = group(hugs, (h) => h.kind).sort((a, b) => b.length - a.length)[0]!
-  const kind = { warm: 'тёплые', standard: 'классические', bear: 'медвежьи', soul: 'душевные' }[
-    frequent[0]!.kind
-  ]
+  const kind = hugTypeLabel(frequent[0]!.kind).toLowerCase()
   const pct = (v: number) => Math.round((v * 100) / n) + '%'
   offer(people >= 3, 'first', 'start', 1, 99, 5, 'Первое объятие')
   offer(people < 3, 'hello', 'start', 1, 95, 5, 'Так всё началось', {
@@ -190,7 +191,23 @@ export function makeStories(d: Summary): Story[] {
     detail: n > 1 ? `А к концу года у вас уже ${hugsText(memories.first!.together)}.` : undefined,
   })
   offer(pair >= 5 && pair > (d.pairs[1]?.length ?? 0), 'duo', 'pair', 3, 92, 2, 'Чаще всего вместе')
-  offer(people >= 3, 'friends', 'circle', 4, 89, 3, 'Твой круг объятий')
+  offer(
+    people >= 3,
+    'friends',
+    'circle',
+    4,
+    89,
+    3,
+    'Твой круг объятий',
+    people > 40
+      ? {
+          art: 'orbit',
+          value: String(people),
+          unit: plural(people, 'человек', 'человека', 'человек').split(' ')[1] + ' в круге',
+          body: `Больше одного объятия у вас было с ${d.repeated} из ${people}. Остальные встречи пока единственные.`,
+        }
+      : undefined,
+  )
   offer(
     topQuarter.length === 3 &&
       active >= 6 &&
@@ -219,7 +236,7 @@ export function makeStories(d: Summary): Story[] {
       art: 'pair',
       value: pct(invited),
       unit: 'по твоей инициативе',
-      body: `Ты предложил обняться ${times(invited)}. Тебя позвали ${times(n - invited)}. Вы почти вровень.`,
+      body: `От тебя — ${invited}, от друзей — ${n - invited}. Вы почти вровень.`,
     },
   )
   offer(
@@ -229,20 +246,20 @@ export function makeStories(d: Summary): Story[] {
     4.5,
     90,
     6,
-    'Ты начал первым',
+    'Первый шаг за тобой',
     {
       art: 'spark',
       value: String(starts),
       unit: 'из ' + people,
       body: 'Именно столько ваших историй началось с твоего приглашения.',
-      detail: `Всё началось с одного «обнимемся?». Всего за год ты позвал обняться ${times(invited)}.`,
+      detail: `Всё началось с одного «обнимемся?». За год от тебя было приглашений — ${invited}.`,
     },
   )
   offer(people >= 3 && both >= people * 0.6, 'mutual', 'initiative', 4.5, 86, 2, 'Тепло в ответ', {
     art: 'pair',
     value: String(both),
     unit: 'из ' + people,
-    body: 'С этими людьми вы оба делали первый шаг. Иногда звали тебя, иногда звал ты.',
+    body: 'С этими людьми вы оба делали первый шаг. Иногда звали тебя, иногда приглашение приходило от тебя.',
   })
   offer(n >= 10 && nights >= n * 0.42, 'night', 'clock', 7, 98, 5, 'Пока город спит', {
     art: 'orbit',
@@ -299,7 +316,7 @@ export function makeStories(d: Summary): Story[] {
       art: 'orbit',
       value: String(mostFriends),
       unit: 'разных людей',
-      body: `${dateLabel(favoriteDay[0]!.day)} ты успел обнять больше людей, чем в любой другой день года.`,
+      body: `${dateLabel(favoriteDay[0]!.day)} в твоём круге было сразу ${mostFriends} разных людей. Это твой рекорд за день.`,
       detail: `За этот день у тебя ${hugsText(favoriteDay.length)}. Вот кто был рядом — ${[...new Set(favoriteDay.map((h) => h.friend))].slice(0, 3).join(', ')}.`,
     },
   )
@@ -340,7 +357,7 @@ export function makeStories(d: Summary): Story[] {
       value: String(threshold),
       unit: 'номер объятия',
       body: `${dateLabel(h.day)}, ${h.time}. С кем было это объятие? Попробуй вспомнить.`,
-      detail: `По ту сторону экрана — ${h.friend}. Всего у вас за год ${hugsText(d.pairs.find((p) => p[0]!.friend === h.friend)!.length)}.`,
+      detail: `По ту сторону экрана — ${h.friend}. Всего у вас за год ${hugsText(d.pairs.find((p) => p[0]!.friendId === h.friendId)!.length)}.`,
     })
   }
   offer(n >= 2 && people > 1, 'last', 'return', 11, 69, 2, 'Ближе к финалу', {
@@ -397,7 +414,7 @@ export function makeStories(d: Summary): Story[] {
     art: 'orbit',
     value: String(record),
     unit: plural(record, 'человек', 'человека', 'человек').split(' ')[1] + ' за месяц',
-    body: `В ${recordMonth} ты впервые обнялся в Проднимашках с ${record} людьми. ${unique ? 'Ни в одном другом месяце такого не было.' : 'Это один из твоих рекордных месяцев.'}`,
+    body: `В ${recordMonth} твой круг вырос на ${plural(record, 'человека', 'человека', 'человек')}. ${unique ? 'Ни в одном другом месяце такого не было.' : 'Это один из твоих рекордных месяцев.'}`,
   })
   const title =
     n < 10

@@ -1,12 +1,5 @@
 // Completed hugs. Dates and times are Moscow wall time throughout the demo.
-export interface Hug {
-  day: string
-  time: string
-  friend: string
-  sent: boolean
-  kind: 'standard' | 'warm' | 'bear' | 'soul'
-  comment: boolean
-}
+import type { Hug } from './types'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const date = (m: number, d: number) => '2026-' + pad(m) + '-' + pad(d)
@@ -21,6 +14,7 @@ function event(day: string, friend: string, i: number, hour: number): Hug {
   return {
     day,
     friend,
+    friendId: friend,
     time: pad(hour) + ':' + pad((17 + i * 31) % 60),
     sent: i % 2 === 1,
     kind: i % 9 === 0 ? 'soul' : i % 5 === 0 ? 'bear' : i % 3 === 0 ? 'standard' : 'warm',

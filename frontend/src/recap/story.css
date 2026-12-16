@@ -238,9 +238,18 @@ strong {
   cursor: pointer;
 }
 .cover .intro {
+  max-width: 100%;
   position: absolute;
   top: 3%;
   left: 0;
+}
+.person,
+.intro p {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .intro p {
   font-size: 4.7cqw;
@@ -360,7 +369,7 @@ strong {
 .people img:nth-child(even) {
   rotate: -9deg;
 }
-.people img:nth-child(33) {
+.people img:nth-child(33):nth-last-child(5) {
   grid-column: 2;
 }
 .people img.once {

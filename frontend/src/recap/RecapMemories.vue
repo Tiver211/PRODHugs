@@ -56,7 +56,7 @@ function meet() {
     <h2>Кто был<br />рядом?</h2>
     <div class="chart">
       <div class="legend">
-        <span v-for="(person, i) in friends" :key="person.name" :class="'line' + i"
+        <span v-for="(person, i) in friends" :key="person.id" :class="'line' + i"
           >{{ person.name }} <b>{{ person.counts[quarter] }}</b></span
         >
       </div>
@@ -72,7 +72,7 @@ function meet() {
           :opacity="i === quarter + 1 ? 0.55 : 0.14"
           stroke-dasharray="3 5"
         />
-        <g v-for="(person, i) in friends" :key="person.name" :class="'line' + i">
+        <g v-for="(person, i) in friends" :key="person.id" :class="'line' + i">
           <polyline
             :points="person.counts.map((n, j) => [x(j), y(n)].join(',')).join(' ')"
             fill="none"
@@ -222,6 +222,10 @@ img {
   rotate: 10deg;
 }
 .who {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   font-size: min(12cqw, 7cqh);
   font-weight: 850;
   letter-spacing: -0.04em;
@@ -249,6 +253,13 @@ img {
 }
 .line2 {
   color: #ffaf95;
+}
+.legend span {
+  min-width: 0;
+  max-width: 32%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .legend {
   display: flex;

@@ -1,27 +1,34 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, onMounted, shallowRef } from 'vue'
+import type { profiles as demoProfiles } from './fixtures'
 import { ArrowRight } from 'lucide-vue-next'
-import { profileFor } from '@/recap/demo'
-import { profiles } from '@/recap/fixtures'
 import { summarize } from '@/recap/insights'
 import { primeCover } from '@/recap/coverAudio'
 import lotti from '@/assets/recap/newhug.png'
 const demoId = ref('main')
-const demoProfile = computed(() => profileFor(demoId.value))
-const selectedRecap = computed(() => summarize(demoProfile.value.hugs))
+const profiles = shallowRef<typeof demoProfiles>([])
+if (import.meta.env.MODE === 'recap-demo') {
+  onMounted(async () => {
+    profiles.value = (await import('./fixtures')).profiles
+  })
+}
+function open(event: MouseEvent) {
+  const profile = profiles.value.find((p) => p.id === demoId.value)
+  primeCover(event, profile ? summarize(profile.hugs).musicStats : undefined)
+}
 </script>
 <template>
   <RouterLink
     class="recap"
     :to="demoId === 'main' ? '/year/2026' : { name: 'recap', query: { profile: demoId } }"
-    @click="primeCover($event, selectedRecap.musicStats)"
+    @click="open($event)"
   >
     <img :src="lotti" alt="" />
     <strong>Твой год объятий <em>2026</em></strong>
     <span>Смотреть итоги</span>
     <ArrowRight :size="23" />
   </RouterLink>
-  <div class="demo-picker">
+  <div v-if="profiles.length" class="demo-picker">
     <label
       >Демо итогов
       <select v-model="demoId" aria-label="Профиль для итогов">
@@ -30,7 +37,7 @@ const selectedRecap = computed(() => summarize(demoProfile.value.hugs))
         </option>
       </select>
     </label>
-    <span>{{ demoProfile.description }}</span>
+    <span>{{ profiles.find((p) => p.id === demoId)?.description }}</span>
   </div>
 </template>
 <style scoped>
