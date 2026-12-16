@@ -76,6 +76,7 @@ function reveal() {
   position: absolute;
   inset: 0 0 2%;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto auto;
   isolation: isolate;
 }
@@ -93,6 +94,7 @@ p {
   letter-spacing: -0.025em;
   text-shadow: 0 2px 6px #101112;
   text-wrap: pretty;
+  overflow-wrap: anywhere;
 }
 .more {
   display: flex;

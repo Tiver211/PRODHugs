@@ -317,7 +317,7 @@ strong {
   font-size: 11.5cqw;
   margin-bottom: 14px;
 }
-.pair {
+.duo > .pair {
   position: absolute;
   inset: 23% 0 22%;
   display: grid;
@@ -326,15 +326,15 @@ strong {
   justify-items: center;
   row-gap: 2cqh;
 }
-.pair .mascot {
+.duo > .pair .mascot {
   position: static;
   width: min(45cqw, 26cqh);
   rotate: 10deg;
 }
-.pair .mascot + img {
+.duo > .pair .mascot + img {
   rotate: -10deg;
 }
-.pair span {
+.duo > .pair span {
   font-size: min(3.9cqw, 2.4cqh);
   letter-spacing: -0.03em;
   display: flex;
@@ -342,13 +342,13 @@ strong {
   gap: 1cqw;
   text-shadow: 0 1px 5px #101112;
 }
-.pair b {
+.duo > .pair b {
   font-size: 7cqw;
   letter-spacing: -0.06em;
   line-height: 1;
   color: var(--lilac);
 }
-.pair span:first-of-type b {
+.duo > .pair span:first-of-type b {
   color: var(--lime);
 }
 .people {
