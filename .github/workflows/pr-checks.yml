@@ -243,7 +243,8 @@ jobs:
         id: oapi_v1
         continue-on-error: true
         run: |
-          oapi-codegen -config oapi-codegen.yml api/openapi.yaml
+          # The legacy v1 API still uses the 2.5.1 generated interfaces.
+          go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.5.1 -config oapi-codegen.yml api/openapi.yaml
           if ! git diff --exit-code -- internal/transport/http/v1/api.gen.go; then
             {
               echo "internal/transport/http/v1/api.gen.go is out of sync with api/openapi.yaml."
