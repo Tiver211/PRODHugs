@@ -11,10 +11,29 @@ export function useSoundtrack(stats: SoundtrackStats, scene: Ref<number>) {
   let pauseTimer: number | undefined
   let disposed = false
 
+  function releaseAudio() {
+    soundscape?.dispose()
+    const ctx = audio
+    if (ctx && master && ctx.state === 'running') {
+      master.gain.setTargetAtTime(0, ctx.currentTime, 0.009)
+      window.setTimeout(() => void ctx.close(), 80)
+    } else void ctx?.close()
+    soundscape = undefined
+    master = undefined
+    audio = undefined
+  }
+
   function disable() {
     if (disposed) return
     enabled.value = false
-    syncMusic()
+    clearTimeout(pauseTimer)
+    releaseAudio()
+  }
+
+  function resume(ctx: AudioContext) {
+    ctx.resume().catch(() => {
+      if (ctx === audio) disable()
+    })
   }
 
   function syncMusic() {
@@ -32,10 +51,10 @@ export function useSoundtrack(stats: SoundtrackStats, scene: Ref<number>) {
         const cover = takeCoverAudio(stats)
         audio = cover.ctx
         master = cover.master
-        soundscape = ambience(cover, stats)
+        soundscape = ambience(cover, stats, disable)
       }
       soundscape?.mix(scene.value)
-      audio.resume().catch(disable)
+      resume(audio)
       master.gain.setTargetAtTime(scene.value === 7 ? 0.72 : 0.87, audio.currentTime, 0.085)
     } catch {
       disable()
@@ -58,7 +77,7 @@ export function useSoundtrack(stats: SoundtrackStats, scene: Ref<number>) {
 
   // Opening the story by URL may require a gesture before playback can resume.
   function unlock() {
-    if (enabled.value && audio?.state === 'suspended') void audio.resume().catch(disable)
+    if (enabled.value && audio?.state === 'suspended') resume(audio)
   }
 
   onMounted(() => {
@@ -73,12 +92,7 @@ export function useSoundtrack(stats: SoundtrackStats, scene: Ref<number>) {
     document.removeEventListener('keydown', unlock)
     document.removeEventListener('visibilitychange', syncMusic)
     clearTimeout(pauseTimer)
-    soundscape?.dispose()
-    const ctx = audio
-    if (ctx && master && ctx.state === 'running') {
-      master.gain.setTargetAtTime(0, ctx.currentTime, 0.009)
-      window.setTimeout(() => void ctx.close(), 80)
-    } else void ctx?.close()
+    releaseAudio()
   })
   return { enabled, toggle, drift, transition }
 }

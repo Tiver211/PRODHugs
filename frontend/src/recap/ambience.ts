@@ -19,6 +19,7 @@ const parts: Part[] = ['pad', 'lead', 'sparkle', 'bass', 'kick', 'tops']
 export function ambience(
   { ctx, master: output, origin, handoff }: CoverAudio,
   stats: SoundtrackStats,
+  onFailure: () => void,
 ) {
   const { beat, spread, warmth } = score(stats)
   const tone = ctx.createBiquadFilter()
@@ -45,11 +46,42 @@ export function ambience(
     gain.connect(['pad', 'lead', 'sparkle'].includes(part) ? tone : fade)
     return gain
   })
+  // Keep the air layer independent from the drums and avoid a hard seam on repeat.
+  const air = ctx.createBufferSource()
+  const hiss = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate)
+  const samples = hiss.getChannelData(0)
+  for (let i = 0; i < samples.length; i++)
+    samples[i] = (Math.random() * 2 - 1) * Math.min(1, i / 256, (samples.length - i - 1) / 256)
+  air.buffer = hiss
+  air.loop = true
+  const breeze = ctx.createBiquadFilter()
+  breeze.type = 'bandpass'
+  breeze.frequency.value = 950
+  breeze.Q.value = 0.72
+  const wind = ctx.createGain()
+  wind.gain.value = 0.018
+  air.connect(breeze).connect(wind).connect(output)
+  air.start()
+
   const worker = new Worker(new URL('./music.worker.ts', import.meta.url), { type: 'module' })
-  worker.onmessage = ({
-    data: { tracks, rate },
-  }: MessageEvent<{ tracks: Tracks; rate: number }>) => {
+  const timeout = window.setTimeout(onFailure, 10000)
+  function stopWorker() {
+    clearTimeout(timeout)
+    worker.onmessage = worker.onerror = worker.onmessageerror = null
     worker.terminate()
+  }
+  worker.onerror = worker.onmessageerror = onFailure
+  worker.onmessage = ({ data }: MessageEvent<{ tracks: Tracks; rate: number }>) => {
+    stopWorker()
+    try {
+      play(data.tracks, data.rate)
+    } catch {
+      onFailure()
+    }
+  }
+  worker.postMessage(stats)
+
+  function play(tracks: Tracks, rate: number) {
     const sources = parts.map((part, i) => {
       const buffer = ctx.createBuffer(1, tracks[part].length, rate)
       buffer.copyToChannel(tracks[part], 0)
@@ -67,24 +99,7 @@ export function ambience(
     const offset = (at - origin) % beat
     for (const source of sources) source.start(at, offset)
   }
-  worker.postMessage(stats)
 
-  // Keep the air layer independent from the drums and avoid a hard seam on repeat.
-  const air = ctx.createBufferSource()
-  const hiss = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate)
-  const samples = hiss.getChannelData(0)
-  for (let i = 0; i < samples.length; i++)
-    samples[i] = (Math.random() * 2 - 1) * Math.min(1, i / 256, (samples.length - i - 1) / 256)
-  air.buffer = hiss
-  air.loop = true
-  const breeze = ctx.createBiquadFilter()
-  breeze.type = 'bandpass'
-  breeze.frequency.value = 950
-  breeze.Q.value = 0.72
-  const wind = ctx.createGain()
-  wind.gain.value = 0.018
-  air.connect(breeze).connect(wind).connect(output)
-  air.start()
   function mix(scene: number) {
     const now = ctx.currentTime
     const levels = mixes[scene]!
@@ -99,5 +114,5 @@ export function ambience(
     wind.gain.setTargetAtTime(0.052, t, 0.095)
     wind.gain.setTargetAtTime(0.018, t + 0.22, 0.45)
   }
-  return { mix, drift, dispose: () => worker.terminate() }
+  return { mix, drift, dispose: stopWorker }
 }
