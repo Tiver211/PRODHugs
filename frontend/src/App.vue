@@ -29,7 +29,7 @@ const ws = useWebSocket()
 const authReady = ref(false)
 
 const showLayout = computed(() => {
-  return auth.isAuthenticated && route.name !== 'login'
+  return auth.isAuthenticated && route.name !== 'login' && route.name !== 'recap'
 })
 
 const wsCleanups: Array<() => void> = []

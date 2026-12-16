@@ -10,6 +10,12 @@ const router = createRouter({
     if (to.path !== from.path) return { top: 0 }
   },
   routes: [
+    {
+      path: '/year/2026',
+      name: 'recap',
+      component: () => import('@/views/RecapView.vue'),
+      meta: { auth: true },
+    },
     ...(import.meta.env.DEV
       ? [
           { path: '/lab/dashboard', redirect: '/dashboard' },

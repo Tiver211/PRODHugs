@@ -388,3 +388,7 @@ func (s *service) GetPairStreakCalendar(ctx context.Context, userA, userB uuid.U
 	since := time.Now().UTC().AddDate(0, -3, 0)
 	return s.hugRepo.GetPairStreakCalendar(ctx, userA, userB, since)
 }
+
+func (s *service) GetYearRecap(ctx context.Context, userID uuid.UUID) ([]models.RecapHug, error) {
+	return s.hugRepo.ListRecapHugs2026(ctx, userID)
+}

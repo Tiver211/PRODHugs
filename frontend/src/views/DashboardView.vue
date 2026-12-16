@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { defineAsyncComponent, ref, computed, onMounted, onUnmounted } from 'vue'
 import { useTicker } from '@/composables/useTicker'
 import {
   ArrowDownLeft,
@@ -37,6 +37,7 @@ import HugDetailModal from '@/components/HugDetailModal.vue'
 
 const auth = useAuthStore()
 const hugs = useHugsStore()
+const RecapBanner = defineAsyncComponent(() => import('@/recap/RecapBanner.vue'))
 
 const profile = ref<UserProfile | null>(null)
 const topStreaks = ref<TopStreakEntry[]>([])
@@ -253,6 +254,7 @@ onUnmounted(() => motion?.revert())
 </script>
 <template>
   <div ref="root" class="frame dashboard">
+    <RecapBanner />
     <section class="lead">
       <div class="intro">
         <p class="hello">
