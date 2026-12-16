@@ -4,7 +4,6 @@ import { useResizeObserver } from '@vueuse/core'
 import { useRoute } from 'vue-router'
 import {
   ExternalLink,
-  Bell,
   Coins,
   Settings,
   UserRound,
@@ -74,12 +73,6 @@ onMounted(() => hugs.fetchBalance())
         <span class="wallet" title="Баланс"
           ><Coins :size="17" />{{ hugs.balance?.amount ?? 0 }}</span
         >
-        <RouterLink
-          class="bell"
-          to="/dashboard#inbox"
-          :aria-label="'Предложения обняться, ' + hugs.inboxCount"
-          ><Bell :size="21" /><i v-if="hugs.inboxCount"
-        /></RouterLink>
         <DropdownMenu>
           <DropdownMenuTrigger class="avatar" aria-label="Меню профиля">{{
             userName.slice(0, 2).toUpperCase()
@@ -131,8 +124,7 @@ nav svg {
   display: none;
 }
 nav .router-link-active,
-nav a:hover,
-.tools a:hover {
+nav a:hover {
   color: var(--acid);
 }
 .indicator {
@@ -170,24 +162,6 @@ nav a:hover,
   color: #131316;
   font-size: 15px;
   font-weight: 700;
-}
-.bell {
-  position: relative;
-}
-.avatar i,
-.bell i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--acid);
-  box-shadow: 0 0 11px #dfff3759;
-}
-.bell i,
-.avatar i {
-  position: absolute;
-  top: 0;
-  right: 0;
-  outline: 2px solid #101112;
 }
 @media (max-width: 1050px) {
   .tools {
