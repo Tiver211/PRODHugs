@@ -333,6 +333,7 @@ case "$target" in
         checks=(
             "oxlint|R_OXLINT|oxlint.out|oxlint"
             "eslint|R_ESLINT|eslint.out|eslint"
+            "bun test|R_BUN_TEST|bun_test.out|bun_test"
             "type-check|R_TYPECHECK|typecheck.out|typecheck"
             "build|R_BUILD|build.out|build"
             "Docker image build|R_DOCKER||docker"

@@ -12,7 +12,7 @@ name: PR checks
 
 on:
   pull_request:
-    branches: [master]
+    branches: [master, dev]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -37,6 +37,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read  # paths-filter lists files through the PR API
 
 concurrency:
   # Manual reruns get their own group keyed on the PR number so they don't
@@ -402,6 +403,13 @@ jobs:
           set -o pipefail
           bun run type-check 2>&1 | tee "$RUNNER_TEMP/typecheck.out"
 
+      - name: Frontend tests
+        id: bun_test
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          bun test 2>&1 | tee "$RUNNER_TEMP/bun_test.out"
+
       - name: Build
         id: build
         continue-on-error: true
@@ -430,6 +438,7 @@ jobs:
         env:
           R_OXLINT: ${{ steps.oxlint.outcome }}
           R_ESLINT: ${{ steps.eslint.outcome }}
+          R_BUN_TEST: ${{ steps.bun_test.outcome }}
           R_TYPECHECK: ${{ steps.typecheck.outcome }}
           R_BUILD: ${{ steps.build.outcome }}
           R_DOCKER: ${{ steps.docker.outcome || 'skipped' }}
@@ -458,7 +467,7 @@ jobs:
       - name: Conclude
         if: always()
         env:
-          OUTCOMES: ${{ steps.oxlint.outcome }} ${{ steps.eslint.outcome }} ${{ steps.typecheck.outcome }} ${{ steps.build.outcome }} ${{ steps.docker.outcome }}
+          OUTCOMES: ${{ steps.oxlint.outcome }} ${{ steps.eslint.outcome }} ${{ steps.typecheck.outcome }} ${{ steps.bun_test.outcome }} ${{ steps.build.outcome }} ${{ steps.docker.outcome }}
         run: |
           for o in $OUTCOMES; do
             if [ "$o" = "failure" ]; then

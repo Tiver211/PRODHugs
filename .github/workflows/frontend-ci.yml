@@ -46,6 +46,9 @@ jobs:
       - name: Audit dependencies
         run: bun audit
 
+      - name: Test
+        run: bun test
+
       - name: Build
         run: bun run build-only
 
