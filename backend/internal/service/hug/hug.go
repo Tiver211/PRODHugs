@@ -262,28 +262,34 @@ func (s *service) AcceptHug(ctx context.Context, hugID, receiverID uuid.UUID) (*
 			giverName := ""
 			receiverName := ""
 			var giverGender *string
+			var giverDisplayName *string
+			var receiverDisplayName *string
 			if giver != nil {
 				giverName = giver.Username
 				giverGender = giver.Gender
+				giverDisplayName = giver.DisplayName
 			}
 			if receiver != nil {
 				receiverName = receiver.Username
+				receiverDisplayName = receiver.DisplayName
 			}
 			completedAt := hugCopy.CreatedAt
 			if hugCopy.AcceptedAt != nil {
 				completedAt = *hugCopy.AcceptedAt
 			}
 			s.onHugCompleted(bgCtx, &models.HugFeedItem{
-				ID:               hugCopy.ID,
-				GiverID:          hugCopy.GiverID,
-				ReceiverID:       hugCopy.ReceiverID,
-				GiverUsername:    giverName,
-				ReceiverUsername: receiverName,
-				GiverGender:      giverGender,
-				HugType:          hugCopy.HugType,
-				HasComment:       hugCopy.Comment != nil,
-				StreakTier:       hugCopy.StreakTier,
-				CreatedAt:        completedAt,
+				ID:                  hugCopy.ID,
+				GiverID:             hugCopy.GiverID,
+				ReceiverID:          hugCopy.ReceiverID,
+				GiverUsername:       giverName,
+				ReceiverUsername:    receiverName,
+				GiverGender:         giverGender,
+				GiverDisplayName:    giverDisplayName,
+				ReceiverDisplayName: receiverDisplayName,
+				HugType:             hugCopy.HugType,
+				HasComment:          hugCopy.Comment != nil,
+				StreakTier:          hugCopy.StreakTier,
+				CreatedAt:           completedAt,
 			}, bonus, hugCopy.Comment)
 		}()
 	}
