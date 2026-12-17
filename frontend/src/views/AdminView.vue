@@ -19,7 +19,6 @@ import {
   Star,
 } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
-import { adminApi } from '@/api/client'
 import AnnouncementManager from '@/components/AnnouncementManager.vue'
 import { useAdminStore, type AdminUser } from '@/stores/admin'
 import { useOnlineStore } from '@/stores/online'
