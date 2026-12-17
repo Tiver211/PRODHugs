@@ -227,6 +227,13 @@ export const announcementsApi = {
 }
 
 // Admin
+export interface AdminAnnouncement {
+  id: string
+  message: string
+  created_at: string
+  active: boolean
+}
+
 export const adminApi = {
   getStats: () => api.get('/admin/stats'),
   getUsers: (limit = 20, offset = 0, q?: string) =>
@@ -251,6 +258,9 @@ export const adminApi = {
     api.put(`/admin/users/${userId}/captcha-type`, { captcha_type: captchaType }),
   clearPromotion: (userId: string) => api.delete(`/admin/users/${userId}/promotion`),
   deleteUser: (userId: string) => api.delete(`/admin/users/${userId}`),
+  listAnnouncements: () => api.get<AdminAnnouncement[]>('/admin/announcements'),
+  updateAnnouncement: (id: string, message: string, active: boolean) =>
+    api.put('/admin/announcements/' + id, { message, active }),
   createAnnouncement: (message: string) => api.post('/admin/announcements', { message }),
   deleteAnnouncement: (id: string) => api.delete(`/admin/announcements/${id}`),
 }

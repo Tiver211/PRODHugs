@@ -24,6 +24,8 @@ components:
       type: string
       enum:
         - WEAK_PASSWORD
+        - INVALID_ANNOUNCEMENT
+        - ANNOUNCEMENT_NOT_FOUND
         - USER_ALREADY_EXISTS
         - INVALID_CREDENTIALS
         - USER_NOT_FOUND
@@ -1974,7 +1976,7 @@ paths:
 
   /announcements/active:
     get:
-      summary: Get the currently active announcement for this user
+      summary: Get an undismissed announcement published since registration
       operationId: getActiveAnnouncement
       security:
         - BearerAuth: ["user", "admin"]
@@ -2045,6 +2047,31 @@ paths:
           $ref: '#/components/responses/NotFound'
 
   /admin/announcements:
+    get:
+      summary: List active and archived announcements independently of personal dismissals
+      operationId: listAnnouncements
+      security:
+        - BearerAuth: ["admin"]
+      responses:
+        '200':
+          description: Publications ordered by active status and newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, message, created_at, active]
+                  properties:
+                    id: { type: string, format: uuid }
+                    message: { type: string }
+                    created_at: { type: string, format: date-time }
+                    active: { type: boolean }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
     post:
       summary: Create a new site-wide announcement
       operationId: createAnnouncement
@@ -2071,14 +2098,56 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AnnouncementResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
 
   /admin/announcements/{announcementId}:
+    put:
+      summary: Correct or withdraw the current announcement without resetting dismissals
+      operationId: updateAnnouncement
+      security:
+        - BearerAuth: ["admin"]
+      parameters:
+        - name: announcementId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - message
+                - active
+              properties:
+                active: { type: boolean }
+                message:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+              additionalProperties: false
+      responses:
+        '204':
+          description: Announcement updated
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
     delete:
-      summary: Remove an active announcement
+      summary: Permanently delete an announcement and its dismissals
       operationId: deleteAnnouncement
       security:
         - BearerAuth: ["admin"]

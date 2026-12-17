@@ -1,51 +1,50 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { announcementsApi } from '@/api/client'
+import { toast } from 'vue-sonner'
+import { announcementsApi, type AdminAnnouncement } from '@/api/client'
 
-export interface Announcement {
-  id: string
-  message: string
-  created_at: string
-}
+export type Announcement = Omit<AdminAnnouncement, 'active'>
 
 export const useAnnouncementStore = defineStore('announcement', () => {
   const active = ref<Announcement | null>(null)
+  const dismissing = ref(false)
+  let session = 0
+  let revision = 0
+
+  function reset() {
+    session++
+    revision++
+    active.value = null
+    dismissing.value = false
+  }
 
   async function fetchActive() {
+    const request = ++revision
     try {
       const res = await announcementsApi.getActive()
-      if (res.status === 204 || !res.data) {
-        active.value = null
-      } else {
-        active.value = res.data
-      }
+      if (request === revision) active.value = res.status === 204 ? null : res.data
     } catch {
-      active.value = null
+      // Keep the last confirmed banner on a transient connection failure.
     }
   }
 
-  async function dismiss(id: string) {
+  async function dismiss() {
+    const id = active.value?.id
+    if (!id || dismissing.value) return
+    const account = session
+    dismissing.value = true
     try {
       await announcementsApi.dismiss(id)
-      active.value = null
+      if (account === session && active.value?.id === id) {
+        active.value = null
+        await fetchActive()
+      }
     } catch {
-      // Ignore
+      if (account === session) toast.error('Не удалось скрыть объявление. Попробуй ещё раз.')
+    } finally {
+      if (account === session) dismissing.value = false
     }
   }
 
-  function setFromWS(data: Announcement) {
-    active.value = data
-  }
-
-  function clearFromWS() {
-    active.value = null
-  }
-
-  return {
-    active,
-    fetchActive,
-    dismiss,
-    setFromWS,
-    clearFromWS,
-  }
+  return { active, dismissing, fetchActive, dismiss, reset }
 })
