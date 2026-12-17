@@ -360,12 +360,18 @@ func (q *Queries) ClearExpiredPromotions(ctx context.Context) (int64, error) {
 const clearUserTelegramID = `-- name: ClearUserTelegramID :one
 UPDATE users
 SET telegram_id = NULL
-WHERE id = $1
+WHERE id = $1 AND password = $2 AND telegram_id = $3
 RETURNING id, username, password, role, gender, banned_at, hug_slots, created_at, display_name, telegram_id, tag, special_tag, captcha_cooldown_until, captcha_type, promoted_until, promotion_message, promotion_bid, vip_remaining_seconds, vip_cooldown_until
 `
 
-func (q *Queries) ClearUserTelegramID(ctx context.Context, id uuid.UUID) (User, error) {
-	row := q.db.QueryRow(ctx, clearUserTelegramID, id)
+type ClearUserTelegramIDParams struct {
+	ID         uuid.UUID
+	Password   string
+	TelegramID pgtype.Int8
+}
+
+func (q *Queries) ClearUserTelegramID(ctx context.Context, arg ClearUserTelegramIDParams) (User, error) {
+	row := q.db.QueryRow(ctx, clearUserTelegramID, arg.ID, arg.Password, arg.TelegramID)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -1416,7 +1422,7 @@ func (q *Queries) SetCaptchaCooldown(ctx context.Context, arg SetCaptchaCooldown
 const setUserTelegramID = `-- name: SetUserTelegramID :one
 UPDATE users
 SET telegram_id = $2
-WHERE id = $1
+WHERE id = $1 AND telegram_id IS NULL
 RETURNING id, username, password, role, gender, banned_at, hug_slots, created_at, display_name, telegram_id, tag, special_tag, captcha_cooldown_until, captcha_type, promoted_until, promotion_message, promotion_bid, vip_remaining_seconds, vip_cooldown_until
 `
 

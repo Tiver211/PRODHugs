@@ -2,6 +2,8 @@ package user
 
 import (
 	"context"
+	"errors"
+	"go-service-template/internal/errorz"
 	"os"
 	"testing"
 	"time"
@@ -51,5 +53,20 @@ func TestTelegramRegistration(t *testing.T) {
 	if again.ID != u.ID {
 		t.Fatal("Telegram login created a duplicate account")
 	}
+	for _, password := range []string{"", "Not-the-password-123"} {
+		if _, err := svc.UnlinkTelegram(ctx, u.ID, password); !errors.Is(err, errorz.ErrWrongPassword) {
+			t.Fatal("unexpected unlink result", err)
+		}
+	}
+	if _, err := svc.repo.SetTelegramID(ctx, u.ID, info.TelegramID+1); err == nil {
+		t.Fatal("link must not replace an existing Telegram account")
+	}
 	checkPasswordCodes(t, db, svc, u)
+	if _, err := svc.repo.ClearTelegramID(ctx, u.ID, u.HashedPassword, info.TelegramID); !errors.Is(err, errorz.ErrWrongPassword) {
+		t.Fatal("stale password accepted", err)
+	}
+	unlinked, err := svc.UnlinkTelegram(ctx, u.ID, "Other-test-128")
+	if err != nil || unlinked.TelegramID != nil {
+		t.Fatal("expected password-confirmed unlink", err)
+	}
 }

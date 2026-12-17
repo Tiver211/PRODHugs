@@ -1265,6 +1265,20 @@ paths:
       operationId: unlinkTelegram
       security:
         - BearerAuth: ["user", "admin"]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [password]
+              properties:
+                password:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                  description: Current login password
       responses:
         '200':
           description: Telegram unlinked
@@ -1272,6 +1286,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
 

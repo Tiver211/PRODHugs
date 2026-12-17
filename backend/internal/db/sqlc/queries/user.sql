@@ -213,13 +213,13 @@ SELECT telegram_id FROM users WHERE id = $1;
 -- name: SetUserTelegramID :one
 UPDATE users
 SET telegram_id = $2
-WHERE id = $1
+WHERE id = $1 AND telegram_id IS NULL
 RETURNING *;
 
 -- name: ClearUserTelegramID :one
 UPDATE users
 SET telegram_id = NULL
-WHERE id = $1
+WHERE id = $1 AND password = $2 AND telegram_id = $3
 RETURNING *;
 
 -- name: IsTelegramIDTaken :one
