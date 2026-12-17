@@ -53,6 +53,6 @@ func (s *service) GetByUsername(ctx context.Context, username string) (*models.U
 	return s.repo.GetByUsername(ctx, username)
 }
 
-func (s *service) ListVIPUsers(ctx context.Context) ([]*models.User, error) {
-	return s.repo.ListVIPUsers(ctx)
+func (s *service) ListVIPUsers(ctx context.Context, viewerID uuid.UUID) ([]*models.User, error) {
+	return s.repo.ListVIPUsers(ctx, viewerID)
 }

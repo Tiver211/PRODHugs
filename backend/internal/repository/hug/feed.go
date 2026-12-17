@@ -90,7 +90,7 @@ func (r *repo) SearchUsers(ctx context.Context, query string, viewerID uuid.UUID
 		for i, row := range rows {
 			result[i] = toModelUserListItemFromAll(row)
 		}
-		return result, nil
+		return repository.WithHugStates(ctx, q, viewerID, result)
 	}
 
 	rows, err := q.SearchUsers(ctx, storage.SearchUsersParams{
@@ -107,5 +107,5 @@ func (r *repo) SearchUsers(ctx context.Context, query string, viewerID uuid.UUID
 	for i, row := range rows {
 		result[i] = toModelUserListItem(row)
 	}
-	return result, nil
+	return repository.WithHugStates(ctx, q, viewerID, result)
 }

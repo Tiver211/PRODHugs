@@ -128,6 +128,7 @@ func parseSearchQuery(raw string) (query string, usernameOnly bool) {
 
 func toUserListItem(u *models.User) UserListItem {
 	item := UserListItem{
+		HugState:            (*HugState)(u.HugState),
 		Id:                  u.ID,
 		Username:            u.Username,
 		Role:                u.Role,

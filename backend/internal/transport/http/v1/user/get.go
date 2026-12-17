@@ -67,7 +67,7 @@ func (h *UserHandler) GetCurrentUser(ctx context.Context, req v1.GetCurrentUserR
 }
 
 func (h *UserHandler) GetVIPUsers(ctx context.Context, req v1.GetVIPUsersRequestObject) (v1.GetVIPUsersResponseObject, error) {
-	users, err := h.svc.ListVIPUsers(ctx)
+	users, err := h.svc.ListVIPUsers(ctx, ctx.Value(middleware.UserIDContextKey).(uuid.UUID))
 	if err != nil {
 		return nil, err
 	}

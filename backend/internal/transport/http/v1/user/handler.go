@@ -27,7 +27,7 @@ type service interface {
 	RevokeRefreshToken(ctx context.Context, jti string) error
 	RevokeAllUserRefreshTokens(ctx context.Context, userID uuid.UUID) error
 	PromoteUser(ctx context.Context, id uuid.UUID, bid int32, message *string) (*models.User, error)
-	ListVIPUsers(ctx context.Context) ([]*models.User, error)
+	ListVIPUsers(ctx context.Context, viewerID uuid.UUID) ([]*models.User, error)
 	GenerateSudokuCaptcha(ctx context.Context, userID uuid.UUID) (uuid.UUID, [][]int, error)
 	VerifySudokuCell(ctx context.Context, captchaID uuid.UUID, userID uuid.UUID, row, col, value int) (*userService.CaptchaResult, error)
 	CompleteSudoku(ctx context.Context, captchaID uuid.UUID, userID uuid.UUID) (string, error)
@@ -93,6 +93,7 @@ func toV1UserListItem(u *models.User) v1.UserListItem {
 	}
 
 	item := v1.UserListItem{
+		HugState:            (*v1.HugState)(u.HugState),
 		Id:                  u.ID,
 		Username:            u.Username,
 		Role:                u.Role,

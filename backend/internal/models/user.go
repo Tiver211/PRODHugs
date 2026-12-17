@@ -12,7 +12,15 @@ type CreateUser struct {
 	TelegramID     int64
 }
 
+type HugState struct {
+	AvailableHugTypes []string
+	BonusCoins        int
+	CanHug            bool
+	RemainingSeconds  int
+}
+
 type User struct {
+	HugState             *HugState
 	ID                   uuid.UUID
 	Username             string
 	Role                 string
