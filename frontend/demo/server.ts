@@ -4,7 +4,8 @@ import { join } from 'node:path'
 
 const viewer = {
   id: 'mishanya',
-  telegram_id: 123456,
+  telegram_id: 123456 as number | null,
+  tag: null as string | null,
   username: 'mishanya',
   display_name: 'Мишаня',
   gender: 'male',
@@ -126,6 +127,28 @@ async function api(path: string, url: URL, req: Request, state: ReturnType<typeo
   if (path === '/auth/refresh') return json({ token: 'local-demo' })
   if (path === '/auth/logout' || path === '/announcements/active')
     return new Response(null, { status: 204 })
+  if (path === '/users/me/settings' && method === 'PUT') {
+    const { display_name, gender, tag } = await body()
+    if (tag && tag !== me.tag) {
+      if (me.balance < 5) return unavailable()
+      me.balance -= 5
+    }
+    me.display_name = display_name || ''
+    me.tag = tag || null
+    if (gender) me.gender = gender
+    return json(me)
+  }
+  if (path === '/users/me/telegram' && method === 'DELETE') {
+    if ((await body()).password !== 'Demo-1234')
+      return json({ code: 'WRONG_PASSWORD', message: 'Неверный текущий пароль' }, { status: 400 })
+    me.telegram_id = null
+    state.codeActive = false
+    return json(me)
+  }
+  if (path === '/users/me/telegram/link-token' && method === 'POST') {
+    me.telegram_id = 123456
+    return json({ bot_url: null })
+  }
   if (path === '/users/me/password/code' && method === 'POST') {
     state.codeActive = true
     return new Response(null, { status: 204 })

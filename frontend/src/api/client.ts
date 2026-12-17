@@ -202,11 +202,11 @@ export const usersApi = {
     api.get('/users/search', { params: { q, limit, offset } }),
   getVIPs: () => api.get('/users/vips'),
   getProfile: (userId: string) => api.get(`/users/${userId}/profile`),
-  updateSettings: (data: { gender?: string; display_name?: string | null }) =>
+  updateSettings: (data: { gender?: string; display_name?: string | null; tag?: string | null }) =>
     api.put('/users/me/settings', data),
   createTelegramLinkToken: () =>
     api.post<{ token: string; bot_url: string }>('/users/me/telegram/link-token'),
-  unlinkTelegram: () => api.delete('/users/me/telegram'),
+  unlinkTelegram: (password: string) => api.delete('/users/me/telegram', { data: { password } }),
   requestPasswordCode: () => api.post('/users/me/password/code'),
   setPasswordWithCode: (code: string, password: string) =>
     api.put('/users/me/password', { telegram_code: code, new_password: password }),

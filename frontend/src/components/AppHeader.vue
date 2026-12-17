@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, onMounted, watch } from 'vue'
+import { computed, ref, onMounted, watch } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
 import { useRoute } from 'vue-router'
 import {
@@ -27,8 +27,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 const auth = useAuthStore()
 const hugs = useHugsStore()
-const SettingsDialog = defineAsyncComponent(() => import('@/components/SettingsDialog.vue'))
-const settings = ref(false)
 const classicUrl = import.meta.env.DEV
   ? `http://${window.location.hostname}:3002/`
   : 'https://old.xn--80ahmbjkfgik8g.xn--p1ai/'
@@ -80,7 +78,9 @@ onMounted(() => hugs.fetchBalance())
             >{{ userName.slice(0, 2).toUpperCase() }}</DropdownMenuTrigger
           >
           <DropdownMenuContent align="end">
-            <DropdownMenuItem @select="settings = true"><Settings />Настройки</DropdownMenuItem>
+            <DropdownMenuItem as-child
+              ><RouterLink to="/settings"><Settings />Настройки</RouterLink></DropdownMenuItem
+            >
             <DropdownMenuItem v-if="auth.user" as-child
               ><RouterLink :to="profileLink(auth.user.username, auth.user.id)">
                 <UserRound />Мой профиль</RouterLink
@@ -100,7 +100,6 @@ onMounted(() => hugs.fetchBalance())
       </div>
     </div>
   </header>
-  <SettingsDialog v-if="settings" v-model:open="settings" />
 </template>
 <style scoped>
 header {

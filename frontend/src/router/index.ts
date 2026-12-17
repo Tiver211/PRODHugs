@@ -82,6 +82,12 @@ const router = createRouter({
       redirect: '/leaderboard',
     },
     {
+      path: '/settings',
+      name: 'settings',
+      component: () => import('@/views/SettingsView.vue'),
+      meta: { auth: true, back: true },
+    },
+    {
       path: '/profile',
       redirect: '/dashboard',
     },
