@@ -2,6 +2,8 @@ package user
 
 import (
 	"context"
+	"errors"
+	"go-service-template/internal/errorz"
 
 	"go-service-template/internal/transport/http/middleware"
 	v1 "go-service-template/internal/transport/http/v1"
@@ -26,7 +28,14 @@ func (h *UserHandler) CreateTelegramLinkToken(ctx context.Context, req v1.Create
 func (h *UserHandler) UnlinkTelegram(ctx context.Context, req v1.UnlinkTelegramRequestObject) (v1.UnlinkTelegramResponseObject, error) {
 	userID := ctx.Value(middleware.UserIDContextKey).(uuid.UUID)
 
-	u, err := h.svc.UnlinkTelegram(ctx, userID)
+	invalid := v1.UnlinkTelegram400JSONResponse{BadRequestJSONResponse: v1.BadRequestJSONResponse{Code: v1.WRONGPASSWORD, Message: "Введи текущий пароль для отвязки Telegram."}}
+	if req.Body == nil || req.Body.Password == "" {
+		return invalid, nil
+	}
+	u, err := h.svc.UnlinkTelegram(ctx, userID, req.Body.Password)
+	if errors.Is(err, errorz.ErrWrongPassword) {
+		return invalid, nil
+	}
 	if err != nil {
 		return nil, err
 	}

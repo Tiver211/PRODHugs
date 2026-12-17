@@ -233,10 +233,7 @@ onUnmounted(() => {
     <!-- Activity chart — last 24 hours -->
     <div class="surface p-4 sm:p-6">
       <div class="mb-3 flex items-center justify-between gap-2">
-        <div class="min-w-0">
-          <h2 class="text-base font-medium">Активность за 24 часа</h2>
-          <p class="hidden text-xs text-muted-foreground sm:block">Обнимашки по часам</p>
-        </div>
+        <h2 class="text-base font-medium">Активность за 24 часа</h2>
         <div v-if="!chartLoading && activity.length > 0" class="shrink-0 text-right">
           <p class="text-3xl text-primary font-bold tabular-nums">{{ totalHugs24h }}</p>
           <p class="text-xs text-muted-foreground">всего</p>
@@ -246,9 +243,9 @@ onUnmounted(() => {
       <Skeleton v-if="chartLoading" class="h-[140px] w-full sm:h-[180px]" />
       <div
         v-else-if="activity.length === 0"
-        class="flex h-[140px] items-center justify-center text-sm text-muted-foreground sm:h-[180px]"
+        class="text-sm text-muted-foreground"
       >
-        Нет данных
+        За этот период данных пока нет.
       </div>
       <ChartContainer v-else :config="chartConfig" class="h-[140px] w-full sm:h-[180px]">
         <VisXYContainer :data="activity" :padding="{ top: 8 }">
@@ -310,7 +307,7 @@ onUnmounted(() => {
       <Transition name="indicator">
         <button
           v-if="pendingCount > 0"
-          class="sticky top-2 z-20 mx-auto flex cursor-pointer items-center gap-1.5 rounded-full border border-prod-yellow/30 bg-card/90 px-3 py-1.5 text-sm font-medium text-prod-yellow shadow-lg backdrop-blur-sm transition-all hover:bg-card hover:shadow-xl active:scale-95 sm:px-4"
+          class="sticky top-2 z-20 mx-auto flex cursor-pointer items-center gap-1.5 rounded-full border border-prod-yellow/30 bg-card/90 px-3 py-1.5 text-sm font-medium text-prod-yellow shadow-lg backdrop-blur-sm transition-all hover:bg-card hover:shadow-xl active:brightness-90 sm:px-4"
           @click="flushPending"
         >
           <ChevronUp class="size-3.5" />
@@ -318,7 +315,7 @@ onUnmounted(() => {
         </button>
       </Transition>
 
-      <div class="list-panel divide-y">
+      <div class="list-panel divide-y motion-in">
         <TransitionGroup name="feed">
           <div
             v-for="item in feed"

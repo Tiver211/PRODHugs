@@ -53,15 +53,12 @@ defineProps<{
 @media (prefers-reduced-motion: no-preference) {
   .side {
     transition:
-      transform 180ms ease-out,
       background-color 180ms,
       color 180ms;
   }
-  .side:enabled:hover {
-    transform: scale(1.06);
-  }
-  .side:enabled:active {
-    transform: scale(0.94);
-  }
+}
+.side:enabled:active {
+  background: #414246;
+  color: var(--lime);
 }
 </style>

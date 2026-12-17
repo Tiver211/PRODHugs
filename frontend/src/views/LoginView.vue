@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import AppBrand from '@/components/AppBrand.vue'
-import heart from '@/assets/chrome-heart.webp'
+import wave from '@/assets/recap/newwave.png'
 import { Send, Loader2, ArrowRight, Eye, EyeOff } from 'lucide-vue-next'
 const visible = ref(false)
 
@@ -58,21 +58,9 @@ async function handleLogin() {
     <header class="frame"><AppBrand /></header>
     <div class="frame split">
       <section class="welcome">
-        <h1>Обними<br /><em>своих.</em></h1>
+        <h1>Обними<br /><em>своих</em></h1>
         <div class="sculpture" aria-hidden="true">
-          <img :src="heart" width="800" height="660" alt="" />
-          <svg viewBox="0 0 510 350">
-            <path
-              d="M47 229C-28 373 461 146 463 100"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-            />
-            <path
-              d="M73 80q0 32 30 32-30 0-30 32 0-32-30-32 30 0 30-32M426 220q0 43 40 43-40 0-40 43 0-43-40-43 40 0 40-43"
-              fill="currentColor"
-            />
-          </svg>
+          <img :src="wave" width="433" height="494" alt="" />
         </div>
       </section>
       <section class="signin" aria-labelledby="entry-heading">
@@ -86,10 +74,10 @@ async function handleLogin() {
         </template>
         <template v-else>
           <h2 id="entry-heading">Вход</h2>
-          <p>Впервые здесь? Создай аккаунт через Telegram.</p>
+          <p>При первом входе через Telegram мы создадим аккаунт.</p>
           <Button
             class="w-full"
-            variant="outline"
+            variant="yellow"
             :disabled="telegramLoading"
             @click="startTelegramLogin"
             ><Send />{{ telegramLoading ? 'Открываем…' : 'Войти через Telegram' }}</Button
@@ -144,7 +132,7 @@ async function handleLogin() {
             <p v-if="serverError" role="alert" class="text-sm text-destructive text-center">
               {{ serverError }}
             </p>
-            <Button type="submit" variant="yellow" class="w-full mt-2" :disabled="auth.loading">
+            <Button type="submit" variant="secondary" class="w-full mt-2" :disabled="auth.loading">
               {{ auth.loading ? 'Входим…' : 'Войти' }} <ArrowRight />
             </Button>
           </form>
@@ -155,13 +143,13 @@ async function handleLogin() {
 </template>
 <style scoped>
 .entry {
-  min-height: 100svh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   overflow-x: clip;
 }
 header {
-  height: 82px;
+  height: 72px;
   display: flex;
   align-items: center;
 }
@@ -179,17 +167,6 @@ header {
   min-width: 0;
   isolation: isolate;
 }
-.welcome:before {
-  content: '';
-  position: absolute;
-  inset: -10%;
-  background:
-    linear-gradient(90deg, #ffffff10 1px, transparent 1px) center/46px 46px,
-    linear-gradient(#ffffff10 1px, transparent 1px) center/46px 46px,
-    radial-gradient(closest-side, #dcff3712, transparent);
-  mask-image: radial-gradient(ellipse, #000 30%, transparent 73%);
-  z-index: -1;
-}
 h1 {
   font-size: clamp(72px, 8.7vw, 133px);
   font-weight: 790;
@@ -203,43 +180,22 @@ em {
   color: var(--acid);
 }
 .sculpture {
-  width: 85%;
-  margin: 0 0 0 auto;
-  position: relative;
-  display: grid;
-  place-items: center;
-  aspect-ratio: 510/350;
-  color: var(--acid);
+  width: 52%;
+  justify-self: end;
+  margin-top: -7%;
+  transform: rotate(8deg);
 }
 .sculpture img {
-  width: 66%;
-  height: auto;
-  rotate: 12deg;
-  transition: scale 0.55s;
-}
-.sculpture:hover img {
-  scale: 1.04;
-}
-.sculpture svg {
-  position: absolute;
   width: 100%;
-}
-.sculpture:before {
-  content: '';
-  position: absolute;
-  width: 88%;
-  aspect-ratio: 4;
-  transform: rotate(-20deg);
-  border: 1px solid #e0ff3799;
-  border-radius: 100%;
-  z-index: -1;
+  height: auto;
+  image-rendering: pixelated;
 }
 .signin {
   padding: clamp(24px, 3vw, 40px);
   display: grid;
   gap: 18px;
   border: 1px solid var(--border);
-  border-radius: 26px;
+  border-radius: 18px;
   background: var(--card);
   min-width: 0;
 }
@@ -293,10 +249,11 @@ em {
   }
   .sculpture {
     margin: 0;
-    width: 46%;
+    width: 30%;
+    margin-left: auto;
   }
   h1 {
-    font-size: clamp(45px, 11vw, 62px);
+    font-size: clamp(40px, 12vw, 60px);
   }
   .signin {
     gap: 15px;
@@ -305,13 +262,10 @@ em {
 }
 @media (prefers-reduced-motion: no-preference) {
   .sculpture img {
-    animation: float-heart 4.5s ease-in-out infinite alternate;
+    transition: transform 0.35s ease-out;
   }
-  @keyframes float-heart {
-    to {
-      translate: 0 -9px;
-      rotate: 17deg;
-    }
+  .sculpture:hover img {
+    transform: rotate(-9deg);
   }
 }
 </style>

@@ -5,6 +5,10 @@ import { authApi } from '@/api/client'
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   scrollBehavior(to, from, saved) {
+    if (to.name === 'dashboard' && to.hash.startsWith('#invite-')) {
+      const target = document.getElementById(to.hash.slice(1))
+      return { el: target ?? '#inbox', top: 24 }
+    }
     if (to.hash === '#inbox') return { el: '#inbox', top: 16 }
     if (saved) return saved
     if (to.path !== from.path) return { top: 0 }
@@ -80,6 +84,12 @@ const router = createRouter({
     {
       path: '/intimacy-leaderboard',
       redirect: '/leaderboard',
+    },
+    {
+      path: '/settings',
+      name: 'settings',
+      component: () => import('@/views/SettingsView.vue'),
+      meta: { auth: true, back: true },
     },
     {
       path: '/profile',

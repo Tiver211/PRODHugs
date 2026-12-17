@@ -10,6 +10,9 @@ import (
 )
 
 type repo interface {
+	IssuePasswordCode(context.Context, uuid.UUID, []byte) (bool, error)
+	AttemptPasswordCode(context.Context, uuid.UUID, []byte) (bool, error)
+	ReplacePasswordByTelegram(context.Context, uuid.UUID, int64, string, string) (bool, error)
 	Create(ctx context.Context, input *models.CreateUser) (*models.User, error)
 	GetByUsername(ctx context.Context, username string) (*models.User, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*models.User, error)
@@ -19,7 +22,7 @@ type repo interface {
 	AdminUpdateSpecialTag(ctx context.Context, id uuid.UUID, specialTag *string) (*models.User, error)
 	GetTelegramID(ctx context.Context, userID uuid.UUID) (*int64, error)
 	SetTelegramID(ctx context.Context, userID uuid.UUID, telegramID int64) (*models.User, error)
-	ClearTelegramID(ctx context.Context, userID uuid.UUID) (*models.User, error)
+	ClearTelegramID(ctx context.Context, userID uuid.UUID, hash string, chatID int64) (*models.User, error)
 	IsTelegramIDTaken(ctx context.Context, telegramID int64, excludeUserID uuid.UUID) (bool, error)
 	UpdatePassword(ctx context.Context, id uuid.UUID, hashedPassword string) error
 	BanUser(ctx context.Context, id uuid.UUID) (*models.User, error)
@@ -92,6 +95,8 @@ type announcementRepo interface {
 type PromotionUpdatedCallback func()
 
 type service struct {
+	codeMessenger     codeMessenger
+	codeKey           []byte
 	repo              repo
 	balanceRepo       balanceRepo
 	refreshTokenRepo  refreshTokenRepo

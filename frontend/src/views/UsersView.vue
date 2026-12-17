@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
-import { Search, Loader2, Star, Zap, Timer as TimerIcon } from 'lucide-vue-next'
+import { ChevronRight, Search, Loader2, Star, Zap, Send } from 'lucide-vue-next'
 import { useHugsStore, type SearchUser } from '@/stores/hugs'
 import { useOnlineStore } from '@/stores/online'
 import { useAuthStore } from '@/stores/auth'
@@ -10,7 +10,7 @@ import { formatRemainingTime } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import UserCard from '@/components/UserCard.vue'
-import OutgoingHugsSection from '@/components/OutgoingHugsSection.vue'
+import PersonAvatar from '@/components/PersonAvatar.vue'
 import PromotionModal from '@/components/PromotionModal.vue'
 
 const PAGE_SIZE = 30
@@ -43,29 +43,33 @@ const sponsoredUsers = computed(() => {
 
 // ── Main list users (excluding those shown in sponsored slots) ──
 const mainListUsers = computed(() => {
-  const sponsoredIds = new Set(sponsoredUsers.value.map(u => u.id.toLowerCase()))
-  
-  const list = users.value.filter(u => !sponsoredIds.has(u.id.toLowerCase()))
-  
+  const sponsoredIds = new Set(
+    query.value ? [] : sponsoredUsers.value.map((u) => u.id.toLowerCase()),
+  )
+
+  const list = users.value.filter((u) => !sponsoredIds.has(u.id.toLowerCase()))
+
   if (sortBySpeed.value) {
     return [...list].sort((a, b) => {
       // 1. VIPs always first
       const aPromoted = a.promoted_until && new Date(a.promoted_until) > new Date() ? 0 : 1
       const bPromoted = b.promoted_until && new Date(b.promoted_until) > new Date() ? 0 : 1
       if (aPromoted !== bPromoted) return aPromoted - bPromoted
-      
+
       // 2. Sort by response speed (fastest first)
       // Treat null/undefined/negative as very slow (Infinity)
-      const aSpeed = a.avg_response_time != null && a.avg_response_time >= 0 ? a.avg_response_time : Infinity
-      const bSpeed = b.avg_response_time != null && b.avg_response_time >= 0 ? b.avg_response_time : Infinity
+      const aSpeed =
+        a.avg_response_time != null && a.avg_response_time >= 0 ? a.avg_response_time : Infinity
+      const bSpeed =
+        b.avg_response_time != null && b.avg_response_time >= 0 ? b.avg_response_time : Infinity
 
       if (aSpeed !== bSpeed) return aSpeed - bSpeed
-      
+
       // 3. Activity status
       const aActive = a.is_recently_active ? 0 : 1
       const bActive = b.is_recently_active ? 0 : 1
       if (aActive !== bActive) return aActive - bActive
-      
+
       return 0
     })
   }
@@ -91,6 +95,9 @@ const mainListUsers = computed(() => {
   })
 })
 
+const free = computed(() =>
+  Math.max(0, hugsStore.slotInfo.total_slots - hugsStore.outgoingHugs.length),
+)
 const isMePromoted = computed(() => {
   if (!auth.user?.promoted_until) return false
   return new Date(auth.user.promoted_until) > new Date()
@@ -104,7 +111,7 @@ const isMeOnCooldown = computed(() => {
 const isMeInTop3 = computed(() => {
   if (!auth.user?.id) return false
   const myId = auth.user.id.toLowerCase()
-  return sponsoredUsers.value.some(u => u.id.toLowerCase() === myId)
+  return sponsoredUsers.value.some((u) => u.id.toLowerCase() === myId)
 })
 
 const isMeOutbid = computed(() => {
@@ -115,19 +122,22 @@ const isMeOutbid = computed(() => {
 
 // Store the timestamp when my budget was last updated
 const myBudgetLastUpdatedAt = ref(Date.now())
-watch(() => auth.user?.vip_remaining_seconds, () => {
-  myBudgetLastUpdatedAt.value = Date.now()
-})
+watch(
+  () => auth.user?.vip_remaining_seconds,
+  () => {
+    myBudgetLastUpdatedAt.value = Date.now()
+  },
+)
 
 const myRemainingTime = computed(() => {
   if (!isMePromoted.value || auth.user?.vip_remaining_seconds === undefined) return ''
-  
+
   let seconds = auth.user.vip_remaining_seconds
   if (isMeInTop3.value && seconds > 0) {
     const elapsedSinceUpdate = Math.floor((now.value - myBudgetLastUpdatedAt.value) / 1000)
     seconds = Math.max(0, seconds - elapsedSinceUpdate)
   }
-  
+
   return formatRemainingTime(seconds)
 })
 
@@ -146,14 +156,15 @@ let observer: IntersectionObserver | null = null
 async function search() {
   const gen = ++searchGeneration
   loading.value = true
+  loadingMore.value = false
   loadingVips.value = true
   hasMore.value = true
   try {
     const [userList] = await Promise.all([
       hugsStore.searchUsers(query.value, PAGE_SIZE, 0),
-      query.value ? Promise.resolve([]) : hugsStore.fetchVIPs()
+      query.value ? Promise.resolve([]) : hugsStore.fetchVIPs(),
     ])
-    
+
     if (gen !== searchGeneration) return
     users.value = userList
     hasMore.value = userList.length >= PAGE_SIZE
@@ -174,9 +185,9 @@ async function refreshVIPs() {
       hugsStore.fetchVIPs(),
       auth.fetchMe(),
       // Re-fetch current search results to update stars/borders in the main list
-      hugsStore.searchUsers(query.value, Math.max(PAGE_SIZE, users.value.length), 0).then(res => {
+      hugsStore.searchUsers(query.value, Math.max(PAGE_SIZE, users.value.length), 0).then((res) => {
         users.value = res
-      })
+      }),
     ])
   } catch {
     // Ignore
@@ -243,98 +254,97 @@ onUnmounted(() => {
 
 <template>
   <div class="content-page wide space-y-6">
-    <div class="page-heading">
+    <div class="page-heading flex flex-wrap items-center justify-between gap-2">
       <h1>Люди</h1>
-      <p class="text-muted-foreground">Найди друзей по имени или нику</p>
+      <Button
+        variant="ghost"
+        class="min-h-11 text-sm"
+        :disabled="isMeOnCooldown"
+        @click="promotionOpen = true"
+        ><Star class="text-primary" />{{
+          isMeOnCooldown
+            ? 'VIP через ' + cooldownTimeText
+            : isMeOutbid
+              ? 'Вернуть VIP'
+              : isMeInTop3
+                ? 'VIP · ' + myRemainingTime
+                : 'VIP-продвижение'
+        }}</Button
+      >
     </div>
 
     <div class="flex items-center gap-2">
-      <div class="flex items-center gap-2 min-w-0 rounded-2xl border bg-card px-4 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 flex-1">
+      <div
+        class="flex items-center gap-2 min-w-0 rounded-2xl border bg-card px-4 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 flex-1"
+      >
         <Search class="size-4 shrink-0 text-muted-foreground" />
         <input
           v-model="query"
           type="text"
           class="flex h-13 w-full min-w-0 bg-transparent py-1 text-base outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
-          placeholder="Имя или @ник" aria-label="Поиск людей"
+          placeholder="Имя или @ник"
+          aria-label="Поиск людей"
           maxlength="64"
         />
       </div>
       <Button
         variant="outline"
         size="sm"
-        class="h-13 shrink-0 gap-2 rounded-2xl px-4" aria-label="Быстрые ответы" :aria-pressed="sortBySpeed"
-        :class="sortBySpeed ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/50 hover:bg-emerald-500/20' : ''"
+        class="h-13 shrink-0 gap-2 rounded-2xl px-4"
+        aria-label="Быстрые ответы"
+        :aria-pressed="sortBySpeed"
+        :class="
+          sortBySpeed
+            ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/50 hover:bg-emerald-500/20'
+            : ''
+        "
         @click="sortBySpeed = !sortBySpeed"
       >
         <Zap class="size-3.5" :class="sortBySpeed ? 'fill-emerald-500' : ''" />
-        <span class="hidden sm:inline">{{ sortBySpeed ? 'Сортировка: Быстрые' : 'Самые быстрые' }}</span>
+        <span class="hidden sm:inline">{{ sortBySpeed ? 'По скорости' : 'Самые быстрые' }}</span>
       </Button>
     </div>
 
-    <OutgoingHugsSection />
-
-    <div 
-      class="rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-4 transition-all duration-300"
-      :class="{
-        'border-prod-yellow/30 bg-prod-yellow/5': isMeInTop3,
-        'border-destructive/30 bg-destructive/5': isMeOutbid,
-        'border-blue-500/30 bg-blue-500/5': isMeOnCooldown,
-        'border-border bg-card': !isMePromoted && !isMeOnCooldown
-      }"
-    >
-      <div class="space-y-1 flex-1 basis-48">
-        <h3 class="text-sm font-semibold flex items-center gap-2 flex-wrap" :class="isMeInTop3 ? 'text-prod-yellow' : isMeOutbid ? 'text-destructive' : isMeOnCooldown ? 'text-blue-400' : ''">
-          <div class="flex items-center gap-1.5">
-            <template v-if="isMeOnCooldown">
-              <TimerIcon class="size-4" />
-              <span>Ты устал</span>
-            </template>
-            <template v-else>
-              <Star class="size-4" :class="isMeInTop3 ? 'fill-prod-yellow text-prod-yellow' : ''" />
-              <span>{{ isMeInTop3 ? 'Твой профиль в топе' : isMeOutbid ? 'Твою ставку перебили!' : 'VIP-места' }}</span>
-            </template>
-          </div>
-
-          <span v-if="isMeInTop3 && myRemainingTime" class="text-[10px] font-mono bg-prod-yellow/20 px-1.5 py-0.5 rounded animate-pulse">
-            {{ myRemainingTime }}
-          </span>
-          <span v-if="isMeOnCooldown && cooldownTimeText" class="text-[10px] font-mono bg-blue-500/20 px-1.5 py-0.5 rounded">
-            {{ cooldownTimeText }}
-          </span>
-        </h3>
-        <p class="text-xs text-muted-foreground">
-          <template v-if="isMeOnCooldown">
-            Твой 24-часовой VIP-лимит исчерпан. Подожди 6 часов перед следующей ставкой.
-          </template>
-          <template v-else>
-            {{ isMeInTop3 ? 'Ты занимаешь VIP-место. Повысь ставку, чтобы подняться ещё выше.' : isMeOutbid ? 'Тебя вытеснили из Топ-3. Подними ставку, чтобы вернуться!' : 'Подними свой профиль в начало списка.' }}
-          </template>
-        </p>
-      </div>
-      <Button 
-        variant="outline" 
-        size="sm" 
-        class="shrink-0" 
-        :disabled="isMeOnCooldown"
-        :class="isMeInTop3 ? 'border-prod-yellow text-prod-yellow hover:bg-prod-yellow hover:text-black' : isMeOutbid ? 'border-destructive text-destructive hover:bg-destructive hover:text-white' : isMeOnCooldown ? 'border-blue-500/50 text-blue-400' : 'border-prod-yellow text-prod-yellow hover:bg-prod-yellow hover:text-black'" 
-        @click="promotionOpen = true"
+    <button class="outbox" aria-haspopup="dialog" @click="hugsStore.outgoingOpen = true">
+      <span class="flex items-center gap-3">
+        <span v-if="hugsStore.outgoingHugs.length" class="flex -space-x-2">
+          <PersonAvatar
+            v-for="h in hugsStore.outgoingHugs.slice(0, 3)"
+            :key="h.id"
+            :user="{
+              id: h.receiver_id,
+              username: h.receiver_username,
+              display_name: h.receiver_display_name,
+            }"
+            class="size-8 rounded-full text-[10px] ring-2 ring-card"
+          />
+        </span>
+        <Send v-else :size="19" class="text-muted-foreground" />
+        <span class="font-semibold">Исходящие</span>
+      </span>
+      <span
+        class="flex items-center gap-2 text-sm"
+        :class="free ? 'text-muted-foreground' : 'text-primary'"
       >
-        {{ isMeOnCooldown ? 'Отдых' : isMeInTop3 ? 'Повысить' : isMeOutbid ? 'Вернуть место' : 'Занять место' }}
-      </Button>
-    </div>
-
+        {{
+          free ? 'Свободно ' + free + ' из ' + hugsStore.slotInfo.total_slots : 'Все места заняты'
+        }}
+        <ChevronRight :size="17" />
+      </span>
+    </button>
+    <p v-if="isMeOutbid || isMeOnCooldown" class="text-sm text-muted-foreground">
+      {{
+        isMeOutbid
+          ? 'Твою VIP-ставку перебили. Подними ставку, чтобы вернуться в начало списка.'
+          : 'Лимит продвижения исчерпан. Следующая ставка через ' + cooldownTimeText + '.'
+      }}
+    </p>
     <!-- ── VIP Slots (Top 3) ── -->
     <div v-if="!query && !loading && sponsoredUsers.length" class="space-y-2">
-      <p class="text-[10px] uppercase font-bold text-muted-foreground tracking-wider ml-1 text-prod-yellow">VIP-места</p>
-      <div class="grid gap-3 lg:grid-cols-2">
+      <p class="text-sm font-semibold text-primary">VIP-места</p>
+      <div class="grid gap-x-10 lg:grid-cols-2 motion-list">
         <!-- Real promoted users -->
-        <UserCard 
-          v-for="user in sponsoredUsers" 
-          :key="user.id" 
-          :user="user" 
-          is-vip
-        />
-        
+        <UserCard v-for="user in sponsoredUsers" :key="user.id" :user="user" is-vip />
       </div>
     </div>
 
@@ -342,18 +352,11 @@ onUnmounted(() => {
       <Skeleton v-for="i in 5" :key="i" class="h-16 w-full rounded-lg" />
     </div>
 
-    <div v-else-if="users.length === 0" class="blank">
-      Никого не нашли. Попробуй другой ник.
-    </div>
+    <div v-else-if="users.length === 0" class="blank">Никого не нашли. Попробуй другой ник.</div>
 
     <div v-else class="space-y-2">
-      <TransitionGroup name="user-list" tag="div" class="grid gap-3 lg:grid-cols-2">
-        <UserCard 
-          v-for="user in mainListUsers" 
-          :key="user.id" 
-          :user="user" 
-          :is-vip="false"
-        />
+      <TransitionGroup name="user-list" tag="div" class="grid gap-x-10 lg:grid-cols-2 motion-list">
+        <UserCard v-for="user in mainListUsers" :key="user.id" :user="user" :is-vip="false" />
       </TransitionGroup>
 
       <div v-if="hasMore" ref="sentinel" class="flex justify-center py-4">
@@ -366,7 +369,33 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.outbox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  width: 100%;
+  margin-top: -8px;
+  background: var(--card);
+  border-radius: 16px;
+  padding: 14px 18px;
+  font-size: 15px;
+  transition: background-color 0.18s;
+}
+.outbox:hover {
+  background: var(--muted);
+}
+@media (max-width: 540px) {
+  .outbox {
+    padding: 12px 14px;
+    font-size: 14px;
+  }
+  .outbox > span:first-child > span:first-child {
+    display: none;
+  }
+}
 .user-list-move {
-  transition: transform 0.4s ease;
+  transition: transform 320ms var(--ease-arrive);
 }
 </style>

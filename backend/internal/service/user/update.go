@@ -69,8 +69,27 @@ func (s *service) GenerateLinkToken(ctx context.Context, userID uuid.UUID) (stri
 }
 
 // UnlinkTelegram removes the Telegram ID from the user.
-func (s *service) UnlinkTelegram(ctx context.Context, userID uuid.UUID) (*models.User, error) {
-	return s.repo.ClearTelegramID(ctx, userID)
+func (s *service) UnlinkTelegram(ctx context.Context, userID uuid.UUID, password string) (*models.User, error) {
+	// Telegram signups have a random password hash. Require proof the
+	// user can actually sign in after removing Telegram.
+	if password == "" {
+		return nil, errorz.ErrWrongPassword
+	}
+	u, err := s.repo.GetByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if u.TelegramID == nil || u.BannedAt != nil {
+		return nil, errorz.ErrWrongPassword
+	}
+	ok, err := crypto.ComparePasswordAndHash(password, u.HashedPassword)
+	if err != nil {
+		return nil, fmt.Errorf("verify password for unlink: %w", err)
+	}
+	if !ok {
+		return nil, errorz.ErrWrongPassword
+	}
+	return s.repo.ClearTelegramID(ctx, userID, u.HashedPassword, *u.TelegramID)
 }
 
 func (s *service) ChangePassword(ctx context.Context, id uuid.UUID, oldPassword, newPassword string) error {

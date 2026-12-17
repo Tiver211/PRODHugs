@@ -550,8 +550,8 @@ strong {
       color 0.2s,
       background-color 0.2s;
   }
-  button:active {
-    transform: scale(0.94);
+  :where(#film) button:active {
+    filter: brightness(0.86);
   }
   .days button::after {
     transition: transform 0.23s ease;

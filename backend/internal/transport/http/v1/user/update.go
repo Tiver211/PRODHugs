@@ -71,6 +71,9 @@ func (h *UserHandler) UpdateUserSettings(ctx context.Context, req v1.UpdateUserS
 func (h *UserHandler) ChangePassword(ctx context.Context, req v1.ChangePasswordRequestObject) (v1.ChangePasswordResponseObject, error) {
 	userID := ctx.Value(middleware.UserIDContextKey).(uuid.UUID)
 
+	if req.Body == nil || (req.Body.OldPassword == nil) == (req.Body.TelegramCode == nil) {
+		return v1.ChangePassword400JSONResponse{BadRequestJSONResponse: v1.BadRequestJSONResponse{Code: v1.INVALIDCREDENTIALS, Message: "Выбери один способ подтверждения"}}, nil
+	}
 	// Validate new password strength
 	if !hasLetter.MatchString(req.Body.NewPassword) {
 		return v1.ChangePassword400JSONResponse{
@@ -97,7 +100,15 @@ func (h *UserHandler) ChangePassword(ctx context.Context, req v1.ChangePasswordR
 		}, nil
 	}
 
-	err := h.svc.ChangePassword(ctx, userID, req.Body.OldPassword, req.Body.NewPassword)
+	var err error
+	if req.Body.TelegramCode != nil {
+		err = h.svc.ChangePasswordWithCode(ctx, userID, *req.Body.TelegramCode, req.Body.NewPassword)
+		if errors.Is(err, errorz.ErrInvalidPasswordCode) || errors.Is(err, errorz.ErrInvalidTelegramID) || errors.Is(err, errorz.ErrCodeUnavailable) {
+			return v1.ChangePassword400JSONResponse{BadRequestJSONResponse: v1.BadRequestJSONResponse{Code: v1.INVALIDPASSWORDCODE, Message: "Код неверный или истёк. Проверь его или запроси новый."}}, nil
+		}
+	} else {
+		err = h.svc.ChangePassword(ctx, userID, *req.Body.OldPassword, req.Body.NewPassword)
+	}
 	if err != nil {
 		if errors.Is(err, errorz.ErrWrongPassword) {
 			return v1.ChangePassword400JSONResponse{
@@ -132,4 +143,21 @@ func (h *UserHandler) PromoteUser(ctx context.Context, req v1.PromoteUserRequest
 	}
 
 	return v1.PromoteUser200JSONResponse(toV1UserListItem(u)), nil
+}
+
+func (h *UserHandler) RequestPasswordCode(ctx context.Context, _ v1.RequestPasswordCodeRequestObject) (v1.RequestPasswordCodeResponseObject, error) {
+	id := ctx.Value(middleware.UserIDContextKey).(uuid.UUID)
+	err := h.svc.RequestPasswordCode(ctx, id)
+	switch {
+	case err == nil:
+		return v1.RequestPasswordCode204Response{}, nil
+	case errors.Is(err, errorz.ErrCodeLimit):
+		return v1.RequestPasswordCode429JSONResponse{Code: v1.PASSWORDCODELIMIT, Message: "Новый код можно запросить раз в минуту."}, nil
+	case errors.Is(err, errorz.ErrInvalidTelegramID):
+		return v1.RequestPasswordCode400JSONResponse{BadRequestJSONResponse: v1.BadRequestJSONResponse{Code: v1.INVALIDTELEGRAMID, Message: "Нужен привязанный личный аккаунт Telegram."}}, nil
+	case errors.Is(err, errorz.ErrCodeUnavailable):
+		return v1.RequestPasswordCode503JSONResponse{Code: v1.PASSWORDCODEUNAVAILABLE, Message: "Не удалось отправить код. Проверь доступ к боту и попробуй через минуту."}, nil
+	default:
+		return nil, err
+	}
 }

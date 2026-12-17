@@ -42,7 +42,7 @@ onMounted(load)
       <RouterLink to="/users">Найти друзей</RouterLink>
     </div>
 
-    <div v-else class="list-panel divide-y">
+    <div v-else class="list-panel divide-y motion-list">
       <RouterLink
         v-for="conn in connections"
         :key="conn.user_id"

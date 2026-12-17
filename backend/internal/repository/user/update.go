@@ -2,6 +2,9 @@ package user
 
 import (
 	"context"
+	"errors"
+	"github.com/jackc/pgx/v5"
+	"go-service-template/internal/errorz"
 	"time"
 
 	"go-service-template/internal/db/sqlc/storage"
@@ -68,10 +71,15 @@ func (r *repo) SetTelegramID(ctx context.Context, userID uuid.UUID, telegramID i
 }
 
 // ClearTelegramID removes the Telegram ID from the user.
-func (r *repo) ClearTelegramID(ctx context.Context, userID uuid.UUID) (*models.User, error) {
+func (r *repo) ClearTelegramID(ctx context.Context, userID uuid.UUID, hash string, chatID int64) (*models.User, error) {
 	q := repository.Queries(ctx, r.q)
 
-	uid, err := q.ClearUserTelegramID(ctx, userID)
+	uid, err := q.ClearUserTelegramID(ctx, storage.ClearUserTelegramIDParams{
+		ID: userID, Password: hash, TelegramID: pgtype.Int8{Int64: chatID, Valid: true},
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errorz.ErrWrongPassword
+	}
 	if err != nil {
 		return nil, err
 	}

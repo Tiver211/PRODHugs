@@ -30,14 +30,13 @@ export function validateLoginForm(username: string, password: string): FieldErro
 }
 
 export function validateChangePasswordForm(
-  oldPassword: string,
+  oldPassword: string | null,
   newPassword: string,
   newPasswordConfirm: string,
 ): FieldError[] {
   const errors: FieldError[] = []
 
-  if (oldPassword.length === 0)
-    errors.push({ field: 'oldPassword', message: 'Введите текущий пароль' })
+  if (oldPassword === '') errors.push({ field: 'oldPassword', message: 'Введите текущий пароль' })
 
   const passwordErr = validatePassword(newPassword)
   if (passwordErr) errors.push({ field: 'newPassword', message: passwordErr })
@@ -154,8 +153,7 @@ export function parseBackendError(e: unknown): ParsedBackendError {
   }
 
   // Fallback
-  result.generalError =
-    (data as { message?: string } | undefined)?.message ?? 'Неизвестная ошибка'
+  result.generalError = (data as { message?: string } | undefined)?.message ?? 'Неизвестная ошибка'
   return result
 }
 

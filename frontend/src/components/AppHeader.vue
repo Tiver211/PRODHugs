@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, onMounted, watch } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
 import { useRoute } from 'vue-router'
 import {
@@ -19,16 +19,15 @@ import { useAuthStore } from '@/stores/auth'
 import { useHugsStore } from '@/stores/hugs'
 import { profileLink } from '@/lib/profileLink'
 import AppBrand from './AppBrand.vue'
-import SettingsDialog from '@/components/SettingsDialog.vue'
 import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
 } from '@/components/ui/dropdown-menu'
+const OutgoingHugsSection = defineAsyncComponent(() => import('./OutgoingHugsSection.vue'))
 const auth = useAuthStore()
 const hugs = useHugsStore()
-const settings = ref(false)
 const classicUrl = import.meta.env.DEV
   ? `http://${window.location.hostname}:3002/`
   : 'https://old.xn--80ahmbjkfgik8g.xn--p1ai/'
@@ -71,14 +70,20 @@ onMounted(() => hugs.fetchBalance())
       </nav>
       <div class="tools">
         <span class="wallet" title="Баланс"
-          ><Coins :size="17" />{{ hugs.balance?.amount ?? 0 }}</span
+          ><Coins :size="17" /><span :key="hugs.balance?.amount">{{
+            hugs.balance?.amount ?? 0
+          }}</span></span
         >
         <DropdownMenu>
-          <DropdownMenuTrigger class="avatar" aria-label="Меню профиля">{{
-            userName.slice(0, 2).toUpperCase()
-          }}</DropdownMenuTrigger>
+          <DropdownMenuTrigger
+            class="avatar"
+            :aria-label="`Меню профиля, ${userName.slice(0, 2).toUpperCase()}`"
+            >{{ userName.slice(0, 2).toUpperCase() }}</DropdownMenuTrigger
+          >
           <DropdownMenuContent align="end">
-            <DropdownMenuItem @select="settings = true"><Settings />Настройки</DropdownMenuItem>
+            <DropdownMenuItem as-child
+              ><RouterLink to="/settings"><Settings />Настройки</RouterLink></DropdownMenuItem
+            >
             <DropdownMenuItem v-if="auth.user" as-child
               ><RouterLink :to="profileLink(auth.user.username, auth.user.id)">
                 <UserRound />Мой профиль</RouterLink
@@ -98,14 +103,14 @@ onMounted(() => hugs.fetchBalance())
       </div>
     </div>
   </header>
-  <SettingsDialog v-model:open="settings" />
+  <OutgoingHugsSection v-if="hugs.outgoingOpen" />
 </template>
 <style scoped>
 header {
   border-bottom: 1px solid #ffffff14;
 }
 .bar {
-  height: 82px;
+  height: 72px;
   justify-content: space-between;
 }
 
@@ -118,14 +123,21 @@ nav {
 }
 nav a {
   position: relative;
+  transition: color 130ms ease-out;
+  -webkit-tap-highlight-color: transparent;
   padding: 12px 0;
 }
 nav svg {
   display: none;
 }
 nav .router-link-active,
-nav a:hover {
+nav a:active {
   color: var(--acid);
+}
+@media (hover: hover) {
+  nav a:hover {
+    color: var(--acid);
+  }
 }
 .indicator {
   position: absolute;
@@ -138,7 +150,22 @@ nav a:hover {
 }
 @media (prefers-reduced-motion: no-preference) {
   .indicator {
-    transition: transform 220ms ease-out;
+    transition: transform 330ms var(--ease-arrive);
+  }
+  .avatar {
+    transition: background-color 180ms;
+  }
+  .avatar[aria-expanded='true'] {
+    background-color: var(--acid);
+  }
+  .wallet span {
+    animation: balance 340ms var(--ease-arrive);
+  }
+  @keyframes balance {
+    from {
+      opacity: 0.25;
+      translate: 0 4px;
+    }
   }
 }
 .tools {
@@ -158,7 +185,7 @@ nav a:hover {
   width: 39px;
   height: 39px;
   border-radius: 50%;
-  background: #dfd7ff;
+  background: var(--lilac);
   color: #131316;
   font-size: 15px;
   font-weight: 700;
@@ -185,8 +212,7 @@ nav a:hover {
     bottom: 0;
     left: 0;
     right: 0;
-    height: 64px;
-    min-height: 64px;
+    height: calc(64px + env(safe-area-inset-bottom));
     padding: 0 2vw;
     padding-bottom: env(safe-area-inset-bottom);
     background: #17181acc;
@@ -241,9 +267,11 @@ nav,
   display: flex;
   align-items: center;
 }
-@media (max-width: 919px) {
+@media (prefers-reduced-transparency: reduce) and (max-width: 919px) {
   nav {
-    z-index: 40;
+    background: var(--card);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 }
 </style>

@@ -33,6 +33,9 @@ components:
         - COOLDOWN_ACTIVE
         - INSUFFICIENT_BALANCE
         - WRONG_PASSWORD
+        - INVALID_PASSWORD_CODE
+        - PASSWORD_CODE_LIMIT
+        - PASSWORD_CODE_UNAVAILABLE
         - USER_BANNED
         - CANNOT_BAN_ADMIN
         - ALREADY_HAS_PENDING_HUG
@@ -1165,6 +1168,30 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /users/me/password/code:
+    post:
+      summary: Send a one-time password change code to the linked Telegram account
+      operationId: requestPasswordCode
+      security:
+        - BearerAuth: ["user", "admin"]
+      responses:
+        '204':
+          description: Code sent. Valid for five minutes and at most five attempts.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          description: Wait one minute between requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Telegram unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   /users/me/password:
     put:
       summary: Change current user password
@@ -1178,9 +1205,12 @@ paths:
             schema:
               type: object
               required:
-                - old_password
                 - new_password
+              description: Provide exactly one of old_password and telegram_code.
               properties:
+                telegram_code:
+                  type: string
+                  pattern: '^[0-9]{6}$'
                 old_password:
                   type: string
                   minLength: 1
@@ -1235,6 +1265,20 @@ paths:
       operationId: unlinkTelegram
       security:
         - BearerAuth: ["user", "admin"]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [password]
+              properties:
+                password:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                  description: Current login password
       responses:
         '200':
           description: Telegram unlinked
@@ -1242,6 +1286,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
 

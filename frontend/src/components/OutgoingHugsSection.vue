@@ -1,35 +1,31 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { Heart, X, Plus, Coins } from 'lucide-vue-next'
+import { Coins, ArrowRight } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import { useHugsStore } from '@/stores/hugs'
-import { useAuthStore } from '@/stores/auth'
-import { suggestVerb } from '@/lib/utils'
+import PersonAvatar from './PersonAvatar.vue'
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+  DialogHeader,
+} from '@/components/ui/dialog'
+import { plural } from '@/lib/utils'
 import { profileLink } from '@/lib/profileLink'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 
 const hugsStore = useHugsStore()
-const auth = useAuthStore()
 const cancellingId = ref<string | null>(null)
 const buying = ref(false)
 
 const outgoing = computed(() => hugsStore.outgoingHugs)
 const slots = computed(() => hugsStore.slotInfo)
-// The backend reports next_slot_cost as null once the user is at MaxHugSlots.
-// Use a loose `!= null` check so an *undefined* (e.g. while the first
-// fetch is still in flight) doesn't render the button either — otherwise
-// users at max briefly see "Купить слот" before the response lands.
-const canBuy = computed(() => slots.value.next_slot_cost != null)
-
-// Build a fixed-length array of slots. Each slot is either filled (has a hug) or empty.
-const slotItems = computed(() => {
-  const items: Array<{ index: number; hug: (typeof outgoing.value)[number] | null }> = []
-  for (let i = 0; i < slots.value.total_slots; i++) {
-    items.push({ index: i, hug: outgoing.value[i] ?? null })
-  }
-  return items
-})
+const free = computed(() => Math.max(0, slots.value.total_slots - outgoing.value.length))
+const cost = computed(() => slots.value.next_slot_cost)
+const affordable = computed(
+  () => cost.value != null && (hugsStore.balance?.amount ?? 0) >= cost.value,
+)
 
 function relativeTime(dateStr: string): string {
   const diff = Math.floor((Date.now() - new Date(dateStr).getTime()) / 1000)
@@ -57,14 +53,14 @@ async function cancel(hugId: string) {
 }
 
 async function buySlot() {
-  if (buying.value) return
+  if (buying.value || !affordable.value) return
   buying.value = true
   try {
     await hugsStore.buySlot()
-    toast.success('Слот куплен!')
+    toast.success('Теперь можно отправить ещё одно приглашение')
   } catch (e: unknown) {
     const err = e as { response?: { data?: { message?: string } } }
-    toast.error(err.response?.data?.message || 'Не удалось купить слот')
+    toast.error(err.response?.data?.message || 'Не удалось купить место')
   } finally {
     buying.value = false
   }
@@ -72,85 +68,111 @@ async function buySlot() {
 </script>
 
 <template>
-  <Card>
-    <CardHeader class="pb-3">
-      <CardTitle class="flex flex-wrap items-center justify-between gap-2 text-base">
-        <span>Исходящие обнимашки</span>
-        <span class="text-xs font-normal text-muted-foreground tabular-nums">
-          {{ outgoing.length }}/{{ slots.total_slots }} слотов
-        </span>
-      </CardTitle>
-    </CardHeader>
-    <CardContent class="space-y-2">
-      <!-- Fixed slot grid: each slot transitions between filled/empty in place -->
-      <div
-        v-for="slot in slotItems"
-        :key="slot.index"
-        class="slot-row rounded-md border px-3 py-2 transition-all duration-200"
-        :class="
-          slot.hug
-            ? 'border-prod-yellow/20 bg-prod-yellow/5'
-            : 'border-dashed border-muted-foreground/20'
-        "
-      >
-        <!-- Filled slot -->
-        <div v-if="slot.hug" class="flex items-center gap-2.5">
-          <Heart class="size-3.5 shrink-0 text-prod-yellow" />
-          <div class="min-w-0 flex-1 wrap-anywhere text-sm">
-            <span class="text-muted-foreground">
-              Ты {{ suggestVerb(auth.user?.gender) }} обняться
-            </span>
-            <RouterLink
-              :to="profileLink(slot.hug.receiver_username, slot.hug.receiver_id)"
-              class="font-medium hover:underline"
-            >
-              {{ slot.hug.receiver_display_name || slot.hug.receiver_username }}
-            </RouterLink>
-            <span class="ml-1.5 text-[10px] text-muted-foreground">
-              {{ relativeTime(slot.hug.created_at) }}
-            </span>
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label="Отменить приглашение" class="size-8 shrink-0 p-0"
-            :disabled="cancellingId === slot.hug.id"
-            @click="cancel(slot.hug.id)"
+  <Dialog v-model:open="hugsStore.outgoingOpen">
+    <DialogContent class="outgoing sm:max-w-lg">
+      <DialogHeader class="text-left">
+        <DialogTitle>Исходящие приглашения</DialogTitle>
+        <DialogDescription
+          >Каждое приглашение занимает одно место до ответа, отмены или истечения
+          срока.</DialogDescription
+        >
+      </DialogHeader>
+      <div aria-live="polite">
+        <div class="flex items-center justify-between gap-2 text-sm">
+          <b>Без ответа · {{ outgoing.length }}</b
+          ><span :class="free ? 'text-muted-foreground' : 'text-primary'"
+            >Свободно {{ free }} из {{ slots.total_slots }}</span
           >
-            <X class="size-3.5" />
-          </Button>
         </div>
-
-        <!-- Empty slot -->
-        <div v-else class="flex items-center gap-2.5 text-sm text-muted-foreground">
-          <div
-            class="size-3.5 shrink-0 rounded-full border border-dashed border-muted-foreground/30"
+        <div class="flex gap-1.5 mt-3" aria-hidden="true">
+          <span
+            v-for="i in slots.total_slots"
+            :key="i"
+            class="h-1.5 rounded-full flex-1 transition-colors"
+            :class="i <= outgoing.length ? 'bg-primary' : 'bg-white/15'"
           />
-          <span>Свободный слот</span>
         </div>
       </div>
-
-      <!-- Buy slot button -->
-      <Button
-        v-if="canBuy"
-        variant="outline"
-        size="sm"
-        class="mt-2 w-full gap-1.5 rounded-[21px]"
-        :disabled="buying"
-        @click="buySlot"
-      >
-        <Plus class="size-3.5" />
-        Купить слот
-        <span class="inline-flex items-center gap-0.5 text-muted-foreground">
-          · <Coins class="size-3" /> {{ slots.next_slot_cost }}
-        </span>
-      </Button>
-    </CardContent>
-  </Card>
+      <div v-if="outgoing.length">
+        <p v-if="!free" class="text-sm text-muted-foreground mb-2">
+          Чтобы освободить место, дождись ответа или отмени приглашение.
+        </p>
+        <ul class="divide-y">
+          <li
+            v-for="hug in outgoing"
+            :key="hug.id"
+            class="flex gap-2 items-center justify-between py-2"
+          >
+            <RouterLink
+              @click="hugsStore.outgoingOpen = false"
+              class="flex items-center min-w-0 gap-3 hover:text-primary"
+              :to="profileLink(hug.receiver_username, hug.receiver_id)"
+            >
+              <PersonAvatar
+                class="size-10 text-xs"
+                :user="{
+                  id: hug.receiver_id,
+                  username: hug.receiver_username,
+                  display_name: hug.receiver_display_name,
+                }"
+              />
+              <span class="min-w-0"
+                ><span class="block truncate font-semibold">{{
+                  hug.receiver_display_name || hug.receiver_username
+                }}</span>
+                <span class="block text-xs text-muted-foreground">{{
+                  relativeTime(hug.created_at)
+                }}</span></span
+              >
+            </RouterLink>
+            <button
+              class="min-h-11 text-sm text-muted-foreground hover:text-destructive"
+              :aria-label="'Отменить приглашение для @' + hug.receiver_username"
+              :disabled="!!cancellingId"
+              @click="cancel(hug.id)"
+            >
+              {{ cancellingId === hug.id ? 'Отменяем…' : 'Отменить' }}
+            </button>
+          </li>
+        </ul>
+      </div>
+      <p v-else class="text-sm text-muted-foreground">Все места свободны. Выбери, кого обнять.</p>
+      <div class="border-t pt-4 grid gap-2">
+        <template v-if="cost != null">
+          <div class="flex gap-2 items-center justify-between flex-wrap">
+            <strong class="flex gap-2 items-center text-sm"
+              >Лимит {{ slots.total_slots }} <ArrowRight :size="15" />
+              {{ plural(slots.total_slots + 1, 'место', 'места', 'мест') }}</strong
+            >
+            <Button
+              variant="secondary"
+              class="min-h-11 w-full rounded-xl sm:w-auto"
+              :disabled="buying || !affordable"
+              @click="buySlot"
+            >
+              {{ buying ? 'Покупаем…' : 'Купить место за ' + cost }}
+              <Coins class="text-primary" />
+            </Button>
+          </div>
+          <p class="text-sm text-muted-foreground">
+            Дополнительное место останется у тебя навсегда.
+          </p>
+          <p v-if="!affordable && hugsStore.balance" class="text-sm text-destructive">
+            Не хватает
+            {{ plural(cost - hugsStore.balance.amount, 'обнимани', 'обнимань', 'обнимань') }}
+          </p>
+        </template>
+        <p v-else class="text-sm text-muted-foreground">
+          У тебя максимум мест — {{ slots.total_slots }}.
+        </p>
+      </div>
+    </DialogContent>
+  </Dialog>
 </template>
-
 <style scoped>
-.slot-row {
-  min-height: 2.5rem;
+.outgoing {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 </style>

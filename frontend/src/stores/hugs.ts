@@ -252,6 +252,7 @@ export const useHugsStore = defineStore('hugs', () => {
 
   // Inbox / outgoing state
   const inbox = ref<PendingHugInboxItem[]>([])
+  const outgoingOpen = ref(false)
   const outgoingHugs = ref<OutgoingPendingHug[]>([])
   const slotInfo = ref<SlotInfo>({ total_slots: 1, used_slots: 0, next_slot_cost: 10 })
   const inboxCount = ref(0)
@@ -286,6 +287,7 @@ export const useHugsStore = defineStore('hugs', () => {
       giver_id: res.data.giver_id,
       receiver_id: res.data.receiver_id,
       receiver_username: res.data.receiver_username,
+      receiver_display_name: res.data.receiver_display_name,
       receiver_gender: res.data.receiver_gender,
       hug_type: res.data.hug_type || 'standard',
       comment: res.data.comment || null,
@@ -525,6 +527,7 @@ export const useHugsStore = defineStore('hugs', () => {
     feedLoading,
     leaderboardLoading,
     inbox,
+    outgoingOpen,
     outgoingHugs,
     slotInfo,
     inboxCount,

@@ -13,13 +13,15 @@ import (
 )
 
 type service interface {
+	RequestPasswordCode(context.Context, uuid.UUID) error
+	ChangePasswordWithCode(context.Context, uuid.UUID, string, string) error
 	Login(ctx context.Context, username string, password string) (*models.User, string, string, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*models.User, error)
 	GetByUsername(ctx context.Context, username string) (*models.User, error)
 	UpdateSettings(ctx context.Context, id uuid.UUID, gender *string, displayName *string, tag *string) (*models.User, error)
 	ChangePassword(ctx context.Context, id uuid.UUID, oldPassword, newPassword string) error
 	GenerateLinkToken(ctx context.Context, userID uuid.UUID) (string, string, error)
-	UnlinkTelegram(ctx context.Context, userID uuid.UUID) (*models.User, error)
+	UnlinkTelegram(ctx context.Context, userID uuid.UUID, password string) (*models.User, error)
 	SaveRefreshToken(ctx context.Context, jti string, userID uuid.UUID, expiresAtUnix int64) error
 	IsRefreshTokenActive(ctx context.Context, jti string) (bool, error)
 	RevokeRefreshToken(ctx context.Context, jti string) error
