@@ -564,26 +564,38 @@ small {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .results {
-    animation: appear 0.26s ease-out;
+  /* The podium builds from one baseline. Keep the labels and faces still. */
+  .step {
+    --delay: 0ms;
+  }
+  .step:nth-child(2) {
+    --delay: 52ms;
+  }
+  .step:first-child {
+    --delay: 104ms;
   }
   .base {
-    animation: rise 0.46s cubic-bezier(0.18, 0.8, 0.2, 1) both;
+    animation: build-step 460ms cubic-bezier(0.16, 0.76, 0.19, 1) var(--delay) backwards;
   }
-  .step:first-child .base {
-    animation-delay: 0.06s;
-  }
-}
-@keyframes rise {
-  from {
-    transform: translateY(14px);
-    opacity: 0;
+  .base strong {
+    animation: score 420ms var(--ease-arrive) var(--delay) backwards;
   }
 }
-@keyframes appear {
+@keyframes build-step {
   from {
+    clip-path: inset(84% 0 0 round 5px);
+  }
+  to {
+    clip-path: inset(0 round 5px);
+  }
+}
+@keyframes score {
+  from {
+    translate: 0 62%;
     opacity: 0;
-    transform: translateY(5px);
+  }
+  40% {
+    opacity: 1;
   }
 }
 @media (prefers-reduced-motion: reduce) {

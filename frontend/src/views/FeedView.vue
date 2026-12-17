@@ -307,7 +307,7 @@ onUnmounted(() => {
       <Transition name="indicator">
         <button
           v-if="pendingCount > 0"
-          class="sticky top-2 z-20 mx-auto flex cursor-pointer items-center gap-1.5 rounded-full border border-prod-yellow/30 bg-card/90 px-3 py-1.5 text-sm font-medium text-prod-yellow shadow-lg backdrop-blur-sm transition-all hover:bg-card hover:shadow-xl active:scale-95 sm:px-4"
+          class="sticky top-2 z-20 mx-auto flex cursor-pointer items-center gap-1.5 rounded-full border border-prod-yellow/30 bg-card/90 px-3 py-1.5 text-sm font-medium text-prod-yellow shadow-lg backdrop-blur-sm transition-all hover:bg-card hover:shadow-xl active:brightness-90 sm:px-4"
           @click="flushPending"
         >
           <ChevronUp class="size-3.5" />
@@ -315,7 +315,7 @@ onUnmounted(() => {
         </button>
       </Transition>
 
-      <div class="list-panel divide-y">
+      <div class="list-panel divide-y motion-in">
         <TransitionGroup name="feed">
           <div
             v-for="item in feed"

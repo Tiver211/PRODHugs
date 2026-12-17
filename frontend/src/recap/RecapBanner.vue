@@ -123,9 +123,6 @@ img {
   .recap:is(:hover, :focus-visible) svg {
     transform: translateX(5px);
   }
-  .recap:active img {
-    transform: scale(0.96);
-  }
 }
 @media (max-width: 700px) {
   .recap {

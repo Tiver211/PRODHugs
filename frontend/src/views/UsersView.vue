@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
-import { ChevronDown, Search, Loader2, Star, Zap, Timer as TimerIcon } from 'lucide-vue-next'
+import { ChevronRight, Search, Loader2, Star, Zap, Send } from 'lucide-vue-next'
 import { useHugsStore, type SearchUser } from '@/stores/hugs'
 import { useOnlineStore } from '@/stores/online'
 import { useAuthStore } from '@/stores/auth'
@@ -10,7 +10,7 @@ import { formatRemainingTime } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import UserCard from '@/components/UserCard.vue'
-import OutgoingHugsSection from '@/components/OutgoingHugsSection.vue'
+import PersonAvatar from '@/components/PersonAvatar.vue'
 import PromotionModal from '@/components/PromotionModal.vue'
 
 const PAGE_SIZE = 30
@@ -95,6 +95,9 @@ const mainListUsers = computed(() => {
   })
 })
 
+const free = computed(() =>
+  Math.max(0, hugsStore.slotInfo.total_slots - hugsStore.outgoingHugs.length),
+)
 const isMePromoted = computed(() => {
   if (!auth.user?.promoted_until) return false
   return new Date(auth.user.promoted_until) > new Date()
@@ -251,8 +254,23 @@ onUnmounted(() => {
 
 <template>
   <div class="content-page wide space-y-6">
-    <div class="page-heading">
+    <div class="page-heading flex flex-wrap items-center justify-between gap-2">
       <h1>Люди</h1>
+      <Button
+        variant="ghost"
+        class="min-h-11 text-sm"
+        :disabled="isMeOnCooldown"
+        @click="promotionOpen = true"
+        ><Star class="text-primary" />{{
+          isMeOnCooldown
+            ? 'VIP через ' + cooldownTimeText
+            : isMeOutbid
+              ? 'Вернуть VIP'
+              : isMeInTop3
+                ? 'VIP · ' + myRemainingTime
+                : 'VIP-продвижение'
+        }}</Button
+      >
     </div>
 
     <div class="flex items-center gap-2">
@@ -287,112 +305,44 @@ onUnmounted(() => {
       </Button>
     </div>
 
-    <details class="extras" :open="hugsStore.outgoingHugs.length > 0 || isMeOutbid || isMeInTop3">
-      <summary>
-        Исходящие <b>{{ hugsStore.outgoingHugs.length }} из {{ hugsStore.slotInfo.total_slots }}</b
-        ><span>Слоты и VIP</span><ChevronDown :size="17" />
-      </summary>
-      <OutgoingHugsSection />
-
-      <div
-        class="flex flex-wrap items-center justify-between gap-3 border-y py-4"
-        :class="{
-          'border-prod-yellow/30 bg-prod-yellow/5': isMeInTop3,
-          'border-destructive/30 bg-destructive/5': isMeOutbid,
-          'border-blue-500/30 bg-blue-500/5': isMeOnCooldown,
-          'border-border': !isMePromoted && !isMeOnCooldown,
-        }"
+    <button class="outbox" aria-haspopup="dialog" @click="hugsStore.outgoingOpen = true">
+      <span class="flex items-center gap-3">
+        <span v-if="hugsStore.outgoingHugs.length" class="flex -space-x-2">
+          <PersonAvatar
+            v-for="h in hugsStore.outgoingHugs.slice(0, 3)"
+            :key="h.id"
+            :user="{
+              id: h.receiver_id,
+              username: h.receiver_username,
+              display_name: h.receiver_display_name,
+            }"
+            class="size-8 rounded-full text-[10px] ring-2 ring-card"
+          />
+        </span>
+        <Send v-else :size="19" class="text-muted-foreground" />
+        <span class="font-semibold">Исходящие</span>
+      </span>
+      <span
+        class="flex items-center gap-2 text-sm"
+        :class="free ? 'text-muted-foreground' : 'text-primary'"
       >
-        <div class="space-y-1 flex-1 basis-36">
-          <h3
-            class="text-sm font-semibold flex items-center gap-2 flex-wrap"
-            :class="
-              isMeInTop3
-                ? 'text-prod-yellow'
-                : isMeOutbid
-                  ? 'text-destructive'
-                  : isMeOnCooldown
-                    ? 'text-blue-400'
-                    : ''
-            "
-          >
-            <div class="flex items-center gap-1.5">
-              <template v-if="isMeOnCooldown">
-                <TimerIcon class="size-4" />
-                <span>Перерыв в продвижении</span>
-              </template>
-              <template v-else>
-                <Star
-                  class="size-4"
-                  :class="isMeInTop3 ? 'fill-prod-yellow text-prod-yellow' : ''"
-                />
-                <span>{{
-                  isMeInTop3
-                    ? 'Твой профиль в топе'
-                    : isMeOutbid
-                      ? 'Твою ставку перебили!'
-                      : 'VIP-места'
-                }}</span>
-              </template>
-            </div>
-
-            <span v-if="isMeInTop3 && myRemainingTime" class="text-xs tabular-nums text-primary">
-              {{ myRemainingTime }}
-            </span>
-            <span
-              v-if="isMeOnCooldown && cooldownTimeText"
-              class="text-[10px] font-mono bg-blue-500/20 px-1.5 py-0.5 rounded"
-            >
-              {{ cooldownTimeText }}
-            </span>
-          </h3>
-          <p class="text-xs text-muted-foreground">
-            <template v-if="isMeOnCooldown">
-              Твой 24-часовой VIP-лимит исчерпан. Подожди 6 часов перед следующей ставкой.
-            </template>
-            <template v-else>
-              {{
-                isMeInTop3
-                  ? 'Ты занимаешь VIP-место. Повысь ставку, чтобы подняться ещё выше.'
-                  : isMeOutbid
-                    ? 'Тебя вытеснили из Топ-3. Подними ставку, чтобы вернуться!'
-                    : 'Подними профиль в начало списка.'
-              }}
-            </template>
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          class="shrink-0 min-h-10"
-          :disabled="isMeOnCooldown"
-          :class="
-            isMeInTop3
-              ? 'border-prod-yellow text-prod-yellow hover:bg-prod-yellow hover:text-black'
-              : isMeOutbid
-                ? 'border-destructive text-destructive hover:bg-destructive hover:text-white'
-                : isMeOnCooldown
-                  ? 'border-blue-500/50 text-blue-400'
-                  : 'border-prod-yellow text-prod-yellow hover:bg-prod-yellow hover:text-black'
-          "
-          @click="promotionOpen = true"
-        >
-          {{
-            isMeOnCooldown
-              ? 'Отдых'
-              : isMeInTop3
-                ? 'Повысить'
-                : isMeOutbid
-                  ? 'Вернуть место'
-                  : 'Занять место'
-          }}
-        </Button>
-      </div>
-    </details>
+        {{
+          free ? 'Свободно ' + free + ' из ' + hugsStore.slotInfo.total_slots : 'Все места заняты'
+        }}
+        <ChevronRight :size="17" />
+      </span>
+    </button>
+    <p v-if="isMeOutbid || isMeOnCooldown" class="text-sm text-muted-foreground">
+      {{
+        isMeOutbid
+          ? 'Твою VIP-ставку перебили. Подними ставку, чтобы вернуться в начало списка.'
+          : 'Лимит продвижения исчерпан. Следующая ставка через ' + cooldownTimeText + '.'
+      }}
+    </p>
     <!-- ── VIP Slots (Top 3) ── -->
     <div v-if="!query && !loading && sponsoredUsers.length" class="space-y-2">
       <p class="text-sm font-semibold text-primary">VIP-места</p>
-      <div class="grid gap-x-10 lg:grid-cols-2">
+      <div class="grid gap-x-10 lg:grid-cols-2 motion-list">
         <!-- Real promoted users -->
         <UserCard v-for="user in sponsoredUsers" :key="user.id" :user="user" is-vip />
       </div>
@@ -405,7 +355,7 @@ onUnmounted(() => {
     <div v-else-if="users.length === 0" class="blank">Никого не нашли. Попробуй другой ник.</div>
 
     <div v-else class="space-y-2">
-      <TransitionGroup name="user-list" tag="div" class="grid gap-x-10 lg:grid-cols-2">
+      <TransitionGroup name="user-list" tag="div" class="grid gap-x-10 lg:grid-cols-2 motion-list">
         <UserCard v-for="user in mainListUsers" :key="user.id" :user="user" :is-vip="false" />
       </TransitionGroup>
 
@@ -419,40 +369,33 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.extras {
-  margin: -8px 0 0;
-}
-summary {
+.outbox {
   display: flex;
   align-items: center;
-  gap: 8px;
-  color: var(--muted-foreground);
-  font-size: 14px;
-  cursor: pointer;
-  padding: 10px 0 16px;
-  min-height: 44px;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  width: 100%;
+  margin-top: -8px;
+  background: var(--card);
+  border-radius: 16px;
+  padding: 14px 18px;
+  font-size: 15px;
+  transition: background-color 0.18s;
 }
-summary b {
-  font-weight: 550;
-  color: var(--foreground);
+.outbox:hover {
+  background: var(--muted);
 }
-summary span {
-  margin-left: auto;
+@media (max-width: 540px) {
+  .outbox {
+    padding: 12px 14px;
+    font-size: 14px;
+  }
+  .outbox > span:first-child > span:first-child {
+    display: none;
+  }
 }
-summary::-webkit-details-marker {
-  display: none;
-}
-summary:focus-visible {
-  outline: 2px solid var(--ring);
-}
-details[open] summary svg {
-  transform: rotate(180deg);
-}
-.extras :deep(.outgoing) {
-  margin-bottom: 14px;
-}
-
 .user-list-move {
-  transition: transform 0.4s ease;
+  transition: transform 320ms var(--ease-arrive);
 }
 </style>

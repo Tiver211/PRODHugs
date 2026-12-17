@@ -143,4 +143,19 @@ const formatResponseTime = (seconds: number) => {
     font-size: 12px;
   }
 }
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .identity > span:first-child {
+    transition:
+      scale 300ms var(--ease-settle),
+      rotate 300ms var(--ease-settle);
+  }
+  .identity:hover > span:first-child {
+    scale: 1.06;
+    rotate: -4deg;
+  }
+  .identity strong {
+    transition: color 180ms;
+  }
+}
 </style>

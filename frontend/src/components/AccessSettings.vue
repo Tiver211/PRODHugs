@@ -260,7 +260,7 @@ watch([oldPassword, newPassword, newPasswordConfirm, code], () => {
           Демо. Текущий пароль — Demo-1234. Используй выдуманный новый пароль, он не сохранится.
         </p>
       </div>
-      <div v-if="useCode" class="field">
+      <div v-if="useCode" class="field motion-in">
         <label for="password-code">Код из Telegram</label>
         <div class="flex flex-wrap gap-2">
           <Input
@@ -370,7 +370,7 @@ watch([oldPassword, newPassword, newPasswordConfirm, code], () => {
       >
         Отвязать Telegram
       </button>
-      <form v-else class="grid gap-3" @submit.prevent="unlinkTelegram">
+      <form v-else class="motion-in grid gap-3" @submit.prevent="unlinkTelegram">
         <p>
           После отвязки бот перестанет присылать уведомления. Войти можно будет только по паролю.
         </p>

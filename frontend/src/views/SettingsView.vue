@@ -91,7 +91,13 @@ async function save() {
   <div class="content-page settings">
     <header class="page-heading"><h1>Настройки</h1></header>
     <div v-if="auth.user" class="layout">
-      <nav aria-label="Разделы настроек">
+      <nav
+        aria-label="Разделы настроек"
+        :style="{
+          '--selected': sections.findIndex((s) => s.id === section),
+          '--count': sections.length,
+        }"
+      >
         <RouterLink
           v-for="s in sections"
           :key="s.id"
@@ -212,9 +218,22 @@ async function save() {
   margin-top: 36px;
 }
 nav {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-self: start;
+}
+nav::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 2px;
+  height: calc(100% / var(--count));
+  background: var(--acid);
+  transform: translateY(calc(var(--selected) * 100%));
+  transition: transform 300ms var(--ease-arrive);
+  pointer-events: none;
 }
 nav a,
 .open,
@@ -240,7 +259,6 @@ nav a:hover,
 }
 nav .selected {
   color: var(--acid);
-  border-color: var(--acid);
 }
 .panel {
   grid-template-columns: minmax(0, 1fr);
@@ -371,6 +389,13 @@ small {
     justify-content: space-between;
     margin-bottom: 24px;
   }
+  nav::after {
+    top: auto;
+    bottom: 0;
+    height: 2px;
+    width: calc(100% / var(--count));
+    transform: translateX(calc(var(--selected) * 100%));
+  }
   nav a {
     flex: 1;
     justify-content: center;
@@ -396,13 +421,7 @@ small {
 }
 @media (prefers-reduced-motion: no-preference) {
   .panel {
-    animation: arrive 0.24s ease-out;
-  }
-}
-@keyframes arrive {
-  from {
-    transform: translateY(6px);
-    opacity: 0;
+    animation: arrive 280ms var(--ease-arrive);
   }
 }
 </style>

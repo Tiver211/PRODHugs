@@ -48,7 +48,7 @@ async function initAuthState() {
       // If fetching fails, the auth store will handle logout.
     }
     ws.connect()
-    hugsStore.fetchInboxCount()
+    if (route.name !== 'dashboard') void hugsStore.fetchInbox().catch(() => {})
     hugsStore.fetchOutgoing()
     setupGlobalWsListeners()
   }
@@ -165,7 +165,7 @@ watch(
   (isAuth) => {
     if (isAuth) {
       ws.connect()
-      hugsStore.fetchInboxCount()
+      if (route.name !== 'dashboard') void hugsStore.fetchInbox().catch(() => {})
       hugsStore.fetchOutgoing()
       setupGlobalWsListeners()
     } else {
@@ -174,6 +174,7 @@ watch(
       onlineStore.clear()
       hugsStore.inboxCount = 0
       hugsStore.inbox = []
+      hugsStore.outgoingOpen = false
       hugsStore.outgoingHugs = []
       hugsStore.slotInfo = { total_slots: 1, used_slots: 0, next_slot_cost: 10 }
     }

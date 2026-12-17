@@ -4,7 +4,7 @@ import { useRoute, useRouter, RouterLink } from 'vue-router'
 import {
   Coins,
   Clock,
-  ArrowUpCircle,
+  ArrowRight,
   MoreHorizontal,
   Ban,
   ShieldCheck,
@@ -44,8 +44,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import HugButton from '@/components/HugButton.vue'
 import PersonAvatar from '@/components/PersonAvatar.vue'
-import wave from '@/assets/recap/newwave.png'
-import friend from '@/assets/recap/newfriend.png'
+import LottiPair from '@/components/LottiPair.vue'
 import UserTag from '@/components/UserTag.vue'
 import StreakCalendar from '@/components/StreakCalendar.vue'
 import StreakBadge from '@/components/StreakBadge.vue'
@@ -241,15 +240,42 @@ async function toggleBlock() {
   }
 }
 
+// Only the base duration has a five-minute floor. Intimacy applies afterwards.
+function effective(base: number, discount: number) {
+  return base - Math.floor((base * discount) / 100)
+}
+const nextDuration = computed(() =>
+  cooldown.value
+    ? effective(
+        Math.max(300, cooldown.value.cooldown_seconds - 600),
+        cooldown.value.intimacy_reduction_pct,
+      )
+    : 0,
+)
+function duration(seconds: number) {
+  const remainder = seconds % 60
+  return Math.floor(seconds / 60) + ' мин' + (remainder ? ' ' + remainder + ' с' : '')
+}
 async function upgrade() {
+  const current = cooldown.value
+  if (!current || current.cooldown_seconds <= 300 || upgrading.value) return
   upgrading.value = true
   try {
     const id = userId.value
     const updated = await hugsStore.upgradeCooldown(id)
     if (id !== userId.value) return
-    cooldown.value = updated
+    // The upgrade response only includes the base duration.
+    cooldown.value = {
+      ...current,
+      ...updated,
+      intimacy_reduction_pct: current.intimacy_reduction_pct,
+      effective_cooldown_seconds: effective(
+        updated.cooldown_seconds,
+        current.intimacy_reduction_pct,
+      ),
+    }
     hugsStore.triggerCooldownRefresh(id)
-    toast.success('Кулдаун уменьшен!')
+    toast.success('Пауза сокращена для вас обоих')
   } catch (e: unknown) {
     const err = e as { response?: { data?: { message?: string } } }
     toast.error(err.response?.data?.message || 'Недостаточно обнимань')
@@ -348,6 +374,41 @@ watch(routeKey, (next, prev) => {
           <StickyNote />{{ note ? 'Править' : 'Заметка' }}
         </Button>
       </div>
+      <section v-if="!isMe && !isBlocked && cooldown" class="pause">
+        <div>
+          <h2 class="flex items-center gap-2 font-semibold">
+            <Clock :size="17" class="text-muted-foreground" />Пауза между объятиями
+          </h2>
+          <div class="mt-1 flex items-center gap-2 text-sm tabular-nums">
+            <span>{{ duration(cooldown.effective_cooldown_seconds) }}</span>
+            <template v-if="cooldown.cooldown_seconds > 300"
+              ><ArrowRight :size="15" class="text-muted-foreground" /><span class="text-primary"
+                >{{ duration(nextDuration) }} после улучшения</span
+              ></template
+            >
+            <span v-else class="text-muted-foreground">Минимум</span>
+          </div>
+          <p v-if="cooldown.intimacy_reduction_pct" class="mt-1 text-xs text-muted-foreground">
+            Уже учтена близость −{{ cooldown.intimacy_reduction_pct }}%
+          </p>
+        </div>
+        <Button
+          v-if="cooldown.cooldown_seconds > 300"
+          @click="upgrade"
+          :disabled="upgrading || (hugsStore.balance?.amount ?? 5) < 5"
+          variant="secondary"
+          class="min-h-11 rounded-xl"
+        >
+          {{ upgrading ? 'Улучшаем…' : 'Сократить за' }}
+          <span v-if="!upgrading" class="flex items-center gap-1 text-primary">5 <Coins /></span>
+        </Button>
+        <p
+          v-if="cooldown.cooldown_seconds > 300 && (hugsStore.balance?.amount ?? 5) < 5"
+          class="text-sm text-muted-foreground"
+        >
+          Нужно 5 обнимань
+        </p>
+      </section>
       <section v-if="note" class="rounded-2xl bg-card px-4 py-3">
         <div class="flex items-center justify-between text-sm text-muted-foreground">
           <h2>Заметка видна только тебе</h2>
@@ -362,7 +423,7 @@ watch(routeKey, (next, prev) => {
         <p class="whitespace-pre-wrap wrap-anywhere">{{ note.content }}</p>
       </section>
       <section class="pairing" v-if="!isMe && !isBlocked && profile.mutual_total != null">
-        <div class="art"><img :src="wave" alt="" /><img :src="friend" alt="" /></div>
+        <LottiPair class="art" />
         <template v-if="profile.mutual_total">
           <h2>Вы обнялись</h2>
           <strong :class="{ long: profile.mutual_total >= 1000 }">{{
@@ -493,45 +554,6 @@ watch(routeKey, (next, prev) => {
       >
         Пользователь заблокирован
       </div>
-
-      <!-- Cooldown upgrade -->
-      <Card v-if="!isMe && !isBlocked && cooldown">
-        <CardHeader>
-          <CardTitle class="flex items-center gap-2 text-base">
-            <Clock class="size-4" />
-            Кулдаун
-          </CardTitle>
-          <CardDescription>
-            <template v-if="cooldown.intimacy_reduction_pct > 0">
-              Эффективный: {{ Math.floor(cooldown.effective_cooldown_seconds / 60) }} мин. (базовый
-              {{ Math.floor(cooldown.cooldown_seconds / 60) }} мин., -{{
-                cooldown.intimacy_reduction_pct
-              }}% от близости)
-            </template>
-            <template v-else>
-              Текущий кулдаун: {{ Math.floor(cooldown.cooldown_seconds / 60) }} мин.
-            </template>
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p class="text-xs text-muted-foreground sm:text-sm">
-              <Coins class="inline size-3.5 mr-1" />
-              {{ plural(5, 'обниманя', 'обнимани', 'обнимань') }} = -10 мин. (мин. 5 мин.)
-            </p>
-            <Button
-              @click="upgrade"
-              :disabled="upgrading || cooldown.cooldown_seconds <= 300"
-              variant="yellow"
-              size="sm"
-              class="w-full rounded-[21px] sm:w-auto"
-            >
-              <ArrowUpCircle class="size-4" />
-              {{ cooldown.cooldown_seconds <= 300 ? 'Максимум' : 'Улучшить' }}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
     </template>
 
     <!-- Note editor (add or edit). Dialog lives outside the v-if so it can
@@ -600,6 +622,20 @@ watch(routeKey, (next, prev) => {
   grid-template-columns: 1.55fr 1fr;
   gap: 12px;
 }
+.pause {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-block: 1px solid var(--border);
+  padding-block: 16px;
+}
+@media (max-width: 540px) {
+  .pause button {
+    width: 100%;
+  }
+}
 .profile-actions.single {
   grid-template-columns: auto;
   justify-content: start;
@@ -647,15 +683,6 @@ watch(routeKey, (next, prev) => {
   width: 38%;
   max-width: 204px;
   z-index: -1;
-}
-.art img {
-  width: 55%;
-  image-rendering: pixelated;
-  transform: rotate(9deg);
-}
-.art img + img {
-  transform: scaleX(-1) rotate(9deg);
-  margin: 10% 0 0 -12%;
 }
 progress {
   display: block;
@@ -716,6 +743,20 @@ dd {
   }
   .pairing p {
     font-size: 13px;
+  }
+}
+
+.art {
+  color: #302647;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pairing strong {
+    animation: ink 460ms var(--ease-arrive) 140ms backwards;
+  }
+}
+@keyframes ink {
+  from {
+    clip-path: inset(0 100% 0 0);
   }
 }
 </style>

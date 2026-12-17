@@ -88,87 +88,6 @@
   }
 }
 
-/* ── Hug animations ── */
-
-/* Button glow — warm PROD yellow pulse that radiates outward then fades */
-@keyframes hug-glow {
-  0% {
-    box-shadow: 0 0 0 0 oklch(0.94 0.21 116 / 60%);
-    transform: scale(1);
-  }
-  30% {
-    box-shadow: 0 0 16px 6px oklch(0.94 0.21 116 / 40%);
-    transform: scale(1.08);
-  }
-  60% {
-    box-shadow: 0 0 24px 12px oklch(0.94 0.21 116 / 15%);
-    transform: scale(1.04);
-  }
-  100% {
-    box-shadow: 0 0 0 0 oklch(0.94 0.21 116 / 0%);
-    transform: scale(1);
-  }
-}
-
-.hug-animate {
-  animation: hug-glow 0.8s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-/* Heart burst particle — flies outward along its angle */
-@keyframes heart-burst {
-  0% {
-    opacity: 1;
-    transform: translate(0, 0) scale(1) rotate(0deg);
-  }
-  60% {
-    opacity: 1;
-    transform: translate(
-        calc(cos(var(--angle)) * var(--distance)),
-        calc(sin(var(--angle)) * var(--distance))
-      )
-      scale(var(--end-scale)) rotate(var(--rotation));
-  }
-  100% {
-    opacity: 0;
-    transform: translate(
-        calc(cos(var(--angle)) * var(--distance) * 1.15),
-        calc(sin(var(--angle)) * var(--distance) * 1.15)
-      )
-      scale(calc(var(--end-scale) * 0.6)) rotate(var(--rotation));
-  }
-}
-
-.heart-particle {
-  position: absolute;
-  top: 0;
-  left: 0;
-  margin-top: -0.5em;
-  margin-left: -0.5em;
-  pointer-events: none;
-  animation: heart-burst var(--duration) cubic-bezier(0.22, 1, 0.36, 1) forwards;
-  color: var(--particle-color);
-}
-
-/* Stat number color flash — yellow flash on hug */
-@keyframes stat-pop {
-  0% {
-    color: var(--foreground);
-  }
-  30% {
-    color: var(--acid);
-  }
-  60% {
-    color: #edff97;
-  }
-  100% {
-    color: var(--foreground);
-  }
-}
-
-.stat-pop {
-  animation: stat-pop 0.6s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
 /* ── Feed animations ── */
 
 /* Yellow highlight glow on new feed items */
@@ -367,16 +286,57 @@ body {
     padding: 14px 12px;
   }
 }
+/* Keep the shell stationary. Animate content only when it mounts. */
+:root {
+  --ease-arrive: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-settle: cubic-bezier(0.22, 1.32, 0.36, 1);
+}
 @media (prefers-reduced-motion: no-preference) {
-  .content-page,
-  .dashboard {
-    animation: page-in 0.3s ease-out;
-  }
-  @keyframes page-in {
+  @keyframes arrive {
     from {
       opacity: 0;
-      translate: 0 6px;
     }
+  }
+  .motion-in {
+    animation: arrive 210ms var(--ease-arrive) backwards;
+  }
+  .motion-list > :nth-child(-n + 8) {
+    animation: arrive 210ms var(--ease-arrive) backwards;
+  }
+  .motion-list > :nth-child(2) {
+    animation-delay: 24ms;
+  }
+  .motion-list > :nth-child(3) {
+    animation-delay: 48ms;
+  }
+  .motion-list > :nth-child(4) {
+    animation-delay: 72ms;
+  }
+  .motion-list > :nth-child(n + 5):nth-child(-n + 8) {
+    animation-delay: 96ms;
+  }
+  .app-main [data-slot='button'] {
+    transition:
+      background-color 180ms,
+      color 180ms,
+      border-color 180ms,
+      filter 140ms;
+  }
+  .app-main [data-slot='button']:enabled:active {
+    filter: brightness(0.86);
+    transition-duration: 70ms;
+  }
+  .app-main summary svg,
+  .back-link svg {
+    transition: transform 280ms var(--ease-arrive);
+  }
+  .app-main details[open] > :not(summary) {
+    animation: arrive 240ms var(--ease-arrive);
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .back-link:hover svg {
+    transform: translateX(-4px);
   }
 }
 @media (prefers-reduced-motion: reduce) {

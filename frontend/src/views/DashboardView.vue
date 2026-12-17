@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   ArrowRight,
   Gift,
+  Coins,
   Search,
   Zap,
   ChevronLeft,
@@ -201,7 +202,9 @@ const person = computed(() =>
   people.value.length ? people.value[index.value % people.value.length] : undefined,
 )
 const userName = computed(() => auth.user?.display_name || auth.user?.username || '')
+const direction = ref(1)
 function next(step: number) {
+  direction.value = step
   if (people.value.length)
     index.value = (index.value + step + people.value.length) % people.value.length
 }
@@ -251,7 +254,7 @@ onMounted(async () => {
 })
 </script>
 <template>
-  <div class="frame dashboard">
+  <div class="frame dashboard" :style="{ '--swap-from': direction * 18 + 'px' }">
     <section class="lead">
       <div class="intro">
         <p class="hello">
@@ -276,7 +279,11 @@ onMounted(async () => {
         />
         <template v-else-if="featurePerson">
           <p>Можно обнять</p>
-          <RouterLink class="suggested" :to="profileLink(featurePerson.username, featurePerson.id)">
+          <RouterLink
+            class="suggested"
+            :key="featurePerson.id"
+            :to="profileLink(featurePerson.username, featurePerson.id)"
+          >
             <span>{{ featurePerson.display_name || featurePerson.username }}</span><ArrowUpRight
               :size="22"
             />
@@ -327,7 +334,16 @@ onMounted(async () => {
         >
           <dt>{{ item.label }}</dt>
           <dd :class="{ placeholder: loading }">
-            <template v-if="item.value != null">{{ item.value }}</template>
+            <span v-if="item.value != null" class="digits">
+              <span class="sr-only">{{ item.value }}</span>
+              <span
+                aria-hidden="true"
+                v-for="(digit, i) in String(item.value)"
+                :key="i + '-' + digit"
+                :style="{ '--digit': i }"
+                >{{ digit }}</span
+              >
+            </span>
             <small v-else-if="!loading">Нет данных</small>
           </dd>
         </div>
@@ -343,8 +359,16 @@ onMounted(async () => {
         >
         <small v-else-if="profile">Максимальный ранг</small>
       </div>
-      <div class="reward">
-        <h2><Gift :size="18" />Бонус дня</h2>
+      <div class="reward" :class="{ claimed: dailyResult && !dailyResult.already_claimed }">
+        <h2>
+          <span class="present"
+            ><Gift :size="18" /><Coins
+              v-if="dailyResult && !dailyResult.already_claimed"
+              class="prize"
+              :size="17"
+              aria-hidden="true" /></span
+          >Бонус дня
+        </h2>
         <p>
           {{
             dailyAlreadyClaimed
@@ -720,7 +744,7 @@ h2,
   }
   .activity:not(:has(.streaks))
     .incoming:not(:has(.meet))
-    :deep([data-slot='card-content']):has(.text-center) {
+    :deep([data-slot='card-content']):has(.empty:only-child) {
     display: grid;
     place-items: center;
     flex: 1;
@@ -816,13 +840,13 @@ h2,
   transition:
     background-color 0.2s,
     color 0.2s,
-    transform 0.2s;
+    filter 0.14s;
 }
 .actions a:active,
 .reward button:enabled:active,
 .arrows button:active,
 .row button:active {
-  transform: scale(0.97);
+  filter: brightness(0.86);
 }
 .activity {
   gap: 16px;
@@ -839,7 +863,7 @@ h2,
 .incoming :deep([data-slot='card-content']) {
   padding: 0;
 }
-.incoming :deep([data-slot='card-content'] > .text-center) {
+.incoming :deep([data-slot='card-content'] .text-center) {
   text-align: left;
   padding: 0.6rem 0;
 }
@@ -1052,6 +1076,103 @@ h2,
   }
   .primary {
     padding-inline: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .digits {
+    display: flex;
+    overflow: clip;
+  }
+  .digits > [aria-hidden] {
+    animation: digit-in 480ms var(--ease-arrive) calc(120ms + var(--digit) * 38ms) backwards;
+  }
+  .candidate > :first-child,
+  .suggested span {
+    animation: swap-person 420ms cubic-bezier(0.16, 0.83, 0.26, 1) backwards;
+  }
+  .candidate b {
+    animation: swap-person 365ms var(--ease-arrive) 45ms backwards;
+  }
+  .claimed .prize {
+    display: block;
+    position: absolute;
+    inset: 0;
+    animation: collect 790ms 130ms cubic-bezier(0.22, 0.62, 0.31, 1) both;
+  }
+  .claimed .present > svg:first-child {
+    animation: gift 540ms var(--ease-arrive);
+  }
+  .claimed button svg {
+    animation: check-in 380ms var(--ease-settle);
+  }
+  .secondary svg,
+  .candidate svg,
+  .arrows svg,
+  .reward button svg {
+    transition: translate 230ms var(--ease-arrive);
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .secondary:hover svg,
+  .candidate:hover svg {
+    translate: 3px -3px;
+  }
+  .arrows button:first-child:hover svg {
+    translate: -2px 0;
+  }
+  .arrows button:last-child:hover svg,
+  .reward button:enabled:hover svg {
+    translate: 2px 0;
+  }
+}
+@keyframes digit-in {
+  from {
+    translate: 0 105%;
+  }
+}
+@keyframes swap-person {
+  from {
+    opacity: 0;
+    translate: var(--swap-from) 0;
+  }
+}
+.present {
+  position: relative;
+}
+.prize {
+  display: none;
+}
+@keyframes collect {
+  0% {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.5);
+  }
+  25% {
+    opacity: 1;
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(-25px) rotateY(360deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-30px) scale(0.78);
+  }
+}
+@keyframes gift {
+  30% {
+    translate: 0 -4px;
+    rotate: -13deg;
+  }
+  62% {
+    rotate: 9deg;
+  }
+}
+@keyframes check-in {
+  from {
+    scale: 0.35;
+    rotate: -25deg;
   }
 }
 </style>

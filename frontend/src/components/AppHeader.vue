@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, onMounted, watch } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
 import { useRoute } from 'vue-router'
 import {
@@ -25,6 +25,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
 } from '@/components/ui/dropdown-menu'
+const OutgoingHugsSection = defineAsyncComponent(() => import('./OutgoingHugsSection.vue'))
 const auth = useAuthStore()
 const hugs = useHugsStore()
 const classicUrl = import.meta.env.DEV
@@ -69,7 +70,9 @@ onMounted(() => hugs.fetchBalance())
       </nav>
       <div class="tools">
         <span class="wallet" title="Баланс"
-          ><Coins :size="17" />{{ hugs.balance?.amount ?? 0 }}</span
+          ><Coins :size="17" /><span :key="hugs.balance?.amount">{{
+            hugs.balance?.amount ?? 0
+          }}</span></span
         >
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -100,6 +103,7 @@ onMounted(() => hugs.fetchBalance())
       </div>
     </div>
   </header>
+  <OutgoingHugsSection v-if="hugs.outgoingOpen" />
 </template>
 <style scoped>
 header {
@@ -119,15 +123,21 @@ nav {
 }
 nav a {
   position: relative;
-  transition: color 180ms;
+  transition: color 130ms ease-out;
+  -webkit-tap-highlight-color: transparent;
   padding: 12px 0;
 }
 nav svg {
   display: none;
 }
 nav .router-link-active,
-nav a:hover {
+nav a:active {
   color: var(--acid);
+}
+@media (hover: hover) {
+  nav a:hover {
+    color: var(--acid);
+  }
 }
 .indicator {
   position: absolute;
@@ -140,7 +150,22 @@ nav a:hover {
 }
 @media (prefers-reduced-motion: no-preference) {
   .indicator {
-    transition: transform 220ms ease-out;
+    transition: transform 330ms var(--ease-arrive);
+  }
+  .avatar {
+    transition: background-color 180ms;
+  }
+  .avatar[aria-expanded='true'] {
+    background-color: var(--acid);
+  }
+  .wallet span {
+    animation: balance 340ms var(--ease-arrive);
+  }
+  @keyframes balance {
+    from {
+      opacity: 0.25;
+      translate: 0 4px;
+    }
   }
 }
 .tools {

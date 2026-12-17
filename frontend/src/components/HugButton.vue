@@ -78,8 +78,15 @@ const allSlotsFull = computed(() => hugsStore.outgoingHugs.length >= hugsStore.s
 const isPendingWithThisUser = computed(() =>
   hugsStore.outgoingHugs.some((h) => h.receiver_id === props.userId),
 )
-const hasIncomingPending = computed(() => hugsStore.inbox.some((h) => h.giver_id === props.userId))
+const incoming = computed(() => hugsStore.inbox.find((h) => h.giver_id === props.userId))
+const hasIncomingPending = computed(() => !!incoming.value)
 
+const canManage = computed(
+  () =>
+    !loading.value &&
+    totalRemaining.value <= 0 &&
+    (isPendingWithThisUser.value || (allSlotsFull.value && !hasIncomingPending.value)),
+)
 const isDisabled = computed(
   () =>
     loading.value ||
@@ -239,10 +246,21 @@ watch(
 
 <template>
   <div class="hug-control relative inline-flex" :class="[tone, { expand }]">
-    <!-- Disabled states: single non-interactive button -->
     <Button
-      v-if="isDisabled"
-      :disabled="true"
+      v-if="incoming && !loading"
+      as-child
+      :size="size ?? 'default'"
+      variant="secondary"
+      class="min-h-10 rounded-xl text-primary"
+      :class="{ 'w-full': expand }"
+    >
+      <RouterLink :to="'/dashboard#invite-' + incoming.id">Ответить</RouterLink>
+    </Button>
+    <Button
+      v-else-if="isDisabled"
+      :disabled="!canManage"
+      :aria-haspopup="canManage ? 'dialog' : undefined"
+      @click="hugsStore.outgoingOpen = true"
       :size="size ?? 'default'"
       :variant="buttonVariant"
       class="status min-h-10 rounded-xl"
@@ -253,8 +271,7 @@ watch(
       <Heart v-else class="size-4" />
       <span v-if="totalRemaining > 0">{{ formatTime(totalRemaining) }}</span>
       <span v-else-if="isPendingWithThisUser">Отправлено</span>
-      <span v-else-if="hasIncomingPending">Ждёт ответа</span>
-      <span v-else-if="allSlotsFull">Слоты заняты</span>
+      <span v-else-if="allSlotsFull">Нет мест</span>
       <span v-else>Обняться</span>
     </Button>
 
@@ -385,6 +402,13 @@ watch(
 .expand .status {
   width: 100%;
 }
+.hug-control .status:enabled {
+  color: var(--lilac);
+}
+.hug-control .status:enabled:hover {
+  background: var(--secondary);
+  color: var(--foreground);
+}
 .expand .send {
   flex: 1;
 }
@@ -422,6 +446,36 @@ watch(
   }
   .quiet .status {
     font-size: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .options :deep(svg) {
+    transition: rotate 250ms var(--ease-arrive);
+  }
+  .options[aria-expanded='true'] :deep(svg) {
+    rotate: 180deg;
+  }
+  .send :deep(svg) {
+    transition:
+      scale 320ms var(--ease-settle),
+      fill 180ms;
+    fill: transparent;
+  }
+  .status :deep(.lucide-hourglass) {
+    animation: turn 440ms var(--ease-settle);
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .send:hover :deep(svg) {
+    scale: 1.19;
+    fill: currentColor;
+  }
+}
+@keyframes turn {
+  from {
+    rotate: -80deg;
+    opacity: 0;
   }
 }
 </style>
