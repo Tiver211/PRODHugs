@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, watch, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { useTicker } from '@/composables/useTicker'
 import { toast } from 'vue-sonner'
 import { ShieldX, Send } from 'lucide-vue-next'
 import { useAuthStore, type Gender } from '@/stores/auth'
@@ -71,19 +72,6 @@ async function unblock(userId: string) {
   }
 }
 
-watch(open, (isOpen) => {
-  if (isOpen) {
-    displayName.value = auth.user?.display_name ?? ''
-    gender.value = (auth.user?.gender as Gender) ?? ''
-    tag.value = auth.user?.tag ?? ''
-    telegramLinked.value = auth.user?.telegram_id != null
-    telegramError.value = ''
-    stopPolling()
-    resetPasswordForm()
-    fetchBlocked()
-  }
-})
-
 async function saveProfile() {
   savingProfile.value = true
   try {
@@ -111,6 +99,11 @@ function stopPolling() {
     pollTimer = null
   }
   telegramPolling.value = false
+}
+
+function cancelLink() {
+  stopPolling()
+  telegramError.value = ''
 }
 
 async function linkTelegram() {
@@ -158,6 +151,8 @@ async function unlinkTelegram() {
     auth.user = res.data
     localStorage.setItem('user', JSON.stringify(res.data))
     telegramLinked.value = false
+    useCode.value = false
+    resetPasswordForm()
     toast.success('Telegram отвязан')
   } catch (e) {
     const parsed = parseBackendError(e)
@@ -170,6 +165,41 @@ async function unlinkTelegram() {
 onUnmounted(() => stopPolling())
 
 // ── Password ──
+const { now } = useTicker()
+const demo = import.meta.env.MODE === 'recap-demo'
+const useCode = ref(false)
+const sending = ref(false)
+const sent = ref(false)
+const resendAt = ref(0)
+const seconds = computed(() =>
+  Math.min(60, Math.max(0, Math.ceil((resendAt.value - now.value) / 1000))),
+)
+const code = ref('')
+async function requestCode() {
+  if (sending.value || seconds.value) return
+  sending.value = true
+  passwordServerError.value = ''
+  try {
+    await usersApi.requestPasswordCode()
+    sent.value = true
+    resendAt.value = Date.now() + 60000
+    code.value = ''
+    passwordErrors.value = []
+    passwordSubmitted.value = false
+  } catch (e) {
+    passwordServerError.value = parseBackendError(e).generalError || 'Не удалось отправить код'
+  } finally {
+    sending.value = false
+  }
+}
+function toggleMethod() {
+  useCode.value = !useCode.value
+  oldPassword.value = ''
+  code.value = ''
+  passwordErrors.value = []
+  passwordServerError.value = ''
+  passwordSubmitted.value = false
+}
 const oldPassword = ref('')
 const newPassword = ref('')
 const newPasswordConfirm = ref('')
@@ -179,6 +209,8 @@ const savingPassword = ref(false)
 const passwordSubmitted = ref(false)
 
 function resetPasswordForm() {
+  code.value = ''
+  sent.value = false
   oldPassword.value = ''
   newPassword.value = ''
   newPasswordConfirm.value = ''
@@ -192,14 +224,18 @@ function passwordErrorFor(field: string): string | undefined {
 }
 
 function validatePasswordForm() {
+  passwordServerError.value = ''
   passwordErrors.value = validateChangePasswordForm(
-    oldPassword.value,
+    useCode.value ? null : oldPassword.value,
     newPassword.value,
     newPasswordConfirm.value,
   )
+  if (useCode.value && !/^[0-9]{6}$/.test(code.value))
+    passwordErrors.value.push({ field: 'code', message: 'Введи 6 цифр из сообщения бота' })
 }
 
 async function savePassword() {
+  if (savingPassword.value || sending.value) return
   passwordSubmitted.value = true
   passwordServerError.value = ''
   validatePasswordForm()
@@ -207,13 +243,25 @@ async function savePassword() {
 
   savingPassword.value = true
   try {
-    await usersApi.changePassword(oldPassword.value, newPassword.value)
-    toast.success('Пароль изменён')
+    if (useCode.value) await usersApi.setPasswordWithCode(code.value, newPassword.value)
+    else await usersApi.changePassword(oldPassword.value, newPassword.value)
+    toast.success(demo ? 'Демо: проверка прошла, пароль не сохранялся' : 'Пароль сохранён')
+    useCode.value = false
     resetPasswordForm()
   } catch (e) {
     const parsed = parseBackendError(e)
     if (parsed.fieldErrors.length > 0) {
-      passwordErrors.value = [...passwordErrors.value, ...parsed.fieldErrors]
+      passwordErrors.value = parsed.fieldErrors.map(({ field, message }) => ({
+        field:
+          field === 'password' || field === 'new_password'
+            ? 'newPassword'
+            : field === 'telegram_code'
+              ? 'code'
+              : field === 'old_password'
+                ? 'oldPassword'
+                : field,
+        message,
+      }))
     }
     if (parsed.generalError) {
       passwordServerError.value = parsed.generalError
@@ -222,6 +270,8 @@ async function savePassword() {
     savingPassword.value = false
   }
 }
+
+onMounted(fetchBlocked)
 </script>
 
 <template>
@@ -265,14 +315,10 @@ async function savePassword() {
           </div>
           <div class="grid gap-1.5">
             <Label for="settings-tag" class="text-xs text-muted-foreground">Тег</Label>
-            <Input
-              id="settings-tag"
-              v-model="tag"
-              maxlength="20"
-              placeholder="Мой тег"
-            />
+            <Input id="settings-tag" v-model="tag" maxlength="20" placeholder="Мой тег" />
             <p class="text-[11px] text-muted-foreground">
-              Будет виден в рейтинге и на странице пользователей. Смена тега стоит {{ plural(5, 'обниманя', 'обнимани', 'обнимань') }}.
+              Будет виден в рейтинге и на странице пользователей. Смена тега стоит
+              {{ plural(5, 'обниманя', 'обнимани', 'обнимань') }}.
             </p>
           </div>
           <Button
@@ -294,6 +340,9 @@ async function savePassword() {
 
           <!-- Linked state -->
           <div v-if="telegramLinked" class="space-y-2">
+            <p class="text-sm text-muted-foreground">
+              Перед отвязкой убедись, что знаешь пароль для входа.
+            </p>
             <div
               class="flex items-center gap-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-sm"
             >
@@ -317,13 +366,15 @@ async function savePassword() {
               Нажмите <strong>Start</strong> в открывшемся боте...
             </p>
             <div class="flex items-center gap-2 text-xs text-muted-foreground">
-              <span class="inline-block size-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
+              <span
+                class="inline-block size-3 animate-spin rounded-full border-2 border-current border-t-transparent"
+              />
               Ожидание привязки
             </div>
             <button
               type="button"
               class="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-              @click="stopPolling(); telegramError = ''"
+              @click="cancelLink"
             >
               Отмена
             </button>
@@ -354,12 +405,60 @@ async function savePassword() {
 
         <!-- Password section -->
         <div class="space-y-3">
-          <Label class="text-base font-semibold text-primary">Смена пароля</Label>
+          <h3 class="text-base font-semibold text-primary">Пароль для входа</h3>
+          <p v-if="demo" class="text-xs text-muted-foreground">
+            Демо. Текущий пароль — Demo-1234. Используй выдуманный новый пароль, он не сохранится.
+          </p>
+          <button
+            v-if="telegramLinked"
+            type="button"
+            class="text-left text-sm text-primary hover:underline min-h-9"
+            :disabled="savingPassword || sending"
+            @click="toggleMethod"
+          >
+            {{ useCode ? 'Я знаю текущий пароль' : 'Нет пароля или не помню его' }}
+          </button>
           <div class="grid gap-3">
-            <div class="grid gap-1.5">
+            <div v-if="useCode" class="grid gap-2">
+              <p class="text-sm text-muted-foreground">
+                Бот пришлёт код в привязанный Telegram. Код действует 5 минут.
+              </p>
+              <Button
+                variant="secondary"
+                :disabled="!!seconds || sending || savingPassword"
+                @click="requestCode"
+                >{{
+                  sending
+                    ? 'Отправляем…'
+                    : seconds
+                      ? 'Повторить через ' + seconds + ' с'
+                      : sent
+                        ? 'Отправить ещё раз'
+                        : 'Получить код в Telegram'
+                }}</Button
+              >
+              <p v-if="sent" role="status" class="text-sm text-primary">
+                {{ demo ? 'Демо-код 482601' : 'Код отправлен в Telegram' }}
+              </p>
+              <Label for="password-code">Код из Telegram</Label>
+              <Input
+                id="password-code"
+                v-model="code"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                maxlength="6"
+                placeholder="6 цифр"
+                @input="passwordSubmitted && validatePasswordForm()"
+              />
+              <p v-if="passwordErrorFor('code')" class="text-xs text-destructive">
+                {{ passwordErrorFor('code') }}
+              </p>
+            </div>
+            <div v-else class="grid gap-1.5">
               <Label for="old-password" class="text-xs text-muted-foreground">Текущий пароль</Label>
               <Input
                 id="old-password"
+                autocomplete="current-password"
                 v-model="oldPassword"
                 type="password"
                 placeholder="********"
@@ -379,6 +478,7 @@ async function savePassword() {
               <Label for="new-password" class="text-xs text-muted-foreground">Новый пароль</Label>
               <Input
                 id="new-password"
+                autocomplete="new-password"
                 v-model="newPassword"
                 type="password"
                 placeholder="********"
@@ -401,6 +501,7 @@ async function savePassword() {
               >
               <Input
                 id="new-password-confirm"
+                autocomplete="new-password"
                 v-model="newPasswordConfirm"
                 type="password"
                 placeholder="********"
@@ -417,17 +518,17 @@ async function savePassword() {
               </p>
             </div>
           </div>
-          <p v-if="passwordServerError" class="text-sm text-destructive">
+          <p role="alert" v-if="passwordServerError" class="text-sm text-destructive">
             {{ passwordServerError }}
           </p>
           <Button
             variant="yellow"
             size="sm"
-            class="rounded-[21px]"
-            :disabled="savingPassword"
+            class="min-h-11 w-full rounded-xl"
+            :disabled="savingPassword || sending"
             @click="savePassword"
           >
-            {{ savingPassword ? 'Сохранение...' : 'Сменить пароль' }}
+            {{ savingPassword ? 'Сохраняем…' : useCode ? 'Установить пароль' : 'Сменить пароль' }}
           </Button>
         </div>
 

@@ -207,6 +207,9 @@ export const usersApi = {
   createTelegramLinkToken: () =>
     api.post<{ token: string; bot_url: string }>('/users/me/telegram/link-token'),
   unlinkTelegram: () => api.delete('/users/me/telegram'),
+  requestPasswordCode: () => api.post('/users/me/password/code'),
+  setPasswordWithCode: (code: string, password: string) =>
+    api.put('/users/me/password', { telegram_code: code, new_password: password }),
   changePassword: (oldPassword: string, newPassword: string) =>
     api.put('/users/me/password', { old_password: oldPassword, new_password: newPassword }),
   blockUser: (userId: string) => api.post(`/users/${userId}/block`),
