@@ -88,6 +88,7 @@ const formatResponseTime = (seconds: number) => {
     <HugButton
       v-if="!isMe"
       :user-id="user.id"
+      :hug-state="user.hugState"
       :username="user.display_name || user.username"
       size="sm"
       tone="quiet"

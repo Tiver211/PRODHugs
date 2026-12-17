@@ -245,7 +245,15 @@ onMounted(async () => {
     const list: SearchUser[] = await hugs.searchUsers('', 20)
     if (unmounted) return
     candidates.value = list.filter((p) => p.id !== auth.user?.id)
-    await Promise.all(candidates.value.map((p) => checkAvailability(p.id)))
+    await Promise.all(
+      candidates.value.map(({ id, hugState }) => {
+        if (hugState && hugState.requestedAt > (hugs.cooldownRefreshes[id] ?? 0)) {
+          availableAt.value[id] = hugState.availableAt
+          return
+        }
+        return checkAvailability(id)
+      }),
+    )
   } catch {
     candidates.value = []
   } finally {
@@ -292,6 +300,7 @@ onMounted(async () => {
             <HugButton
               :key="featurePerson.id"
               :user-id="featurePerson.id"
+              :hug-state="featurePerson.hugState"
               :username="featurePerson.display_name || featurePerson.username"
               tone="lilac"
             />
