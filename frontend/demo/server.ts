@@ -41,7 +41,7 @@ const friends = [
   mutual_received: i === 0 ? 41 : i === 4 ? 0 : 8,
 }))
 const me = viewer
-const history = Array.from({ length: 30 }, (_, i) => {
+const initialHistory = Array.from({ length: 30 }, (_, i) => {
   const friend = friends[i % 4]!
   const [giver, receiver] = i % 2 ? [friend, me] : [me, friend]
   const created_at = new Date(Date.now() - (i * 160 + 11) * 60000).toISOString()
@@ -64,9 +64,25 @@ const history = Array.from({ length: 30 }, (_, i) => {
   }
 })
 
+function invitations() {
+  return [friends[0]!, friends[3]!].map((giver, i) => ({
+    id: crypto.randomUUID(),
+    giver_id: giver.id,
+    giver_username: giver.username,
+    giver_display_name: giver.display_name,
+    giver_gender: giver.gender,
+    receiver_id: viewer.id,
+    hug_type: i === 0 ? 'warm' : 'standard',
+    comment: i === 0 ? 'Ты сегодня молодец. Держи обнимашку 🫂' : null,
+    created_at: new Date(Date.now() - (i ? 7 : 2) * 60000).toISOString(),
+  }))
+}
+
 function createSession() {
   return {
     me: { ...viewer },
+    inbox: invitations(),
+    history: [...initialHistory],
     claimed: false,
     codeActive: false,
     slots: 2,
@@ -78,6 +94,7 @@ function createSession() {
         id: string
         receiver_id: string
         receiver_username: string
+        receiver_display_name?: string
         giver_id: string
         created_at: string
         hug_type: string
@@ -109,12 +126,12 @@ function intimacy(id: string) {
 
 const missing = () => Response.json({ message: 'Нет данных в демоверсии' }, { status: 404 })
 async function api(path: string, url: URL, req: Request, state: ReturnType<typeof createSession>) {
-  const { me, notes, blocked, outgoing } = state
+  const { me, notes, blocked, outgoing, history, inbox } = state
   const method = req.method
   const slots = () => ({
     used_slots: outgoing.size,
     total_slots: state.slots,
-    next_slot_cost: state.slots >= 5 ? null : 20,
+    next_slot_cost: state.slots >= 5 ? null : state.slots * 10,
   })
   const people = [me, ...friends]
   const id = path.split('/').pop()!
@@ -197,10 +214,52 @@ async function api(path: string, url: URL, req: Request, state: ReturnType<typeo
     else return missing()
     return json({})
   }
+  if (path === '/api/demo/outgoing' && method === 'GET') {
+    outgoing.clear()
+    state.slots = 2
+    for (const [i, user] of [friends[2]!, friends[4]!].entries()) {
+      const key = crypto.randomUUID()
+      outgoing.set(key, {
+        id: key,
+        receiver_id: user.id,
+        receiver_username: user.username,
+        receiver_display_name: user.display_name,
+        giver_id: me.id,
+        created_at: new Date(Date.now() - (i + 1) * 180000).toISOString(),
+        hug_type: 'standard',
+      })
+    }
+    return new Response(null, { status: 303, headers: { Location: '/users' } })
+  }
+  if (path === '/api/demo/inbox' && method === 'GET') {
+    state.inbox = invitations()
+    return new Response(null, { status: 303, headers: { Location: '/dashboard#inbox' } })
+  }
+  if (method === 'POST' && /^\/hugs\/[^/]+\/(accept|decline)$/.test(path)) {
+    const index = inbox.findIndex((item) => item.id === path.split('/')[2])
+    if (index < 0) return missing()
+    const item = inbox.splice(index, 1)[0]!
+    if (id === 'decline') return json({ ...item, status: 'declined' })
+    const accepted = {
+      ...item,
+      status: 'completed',
+      accepted_at: new Date().toISOString(),
+      receiver_username: me.username,
+      receiver_display_name: me.display_name,
+      receiver_gender: me.gender,
+      has_comment: !!item.comment,
+    }
+    history.unshift(accepted)
+    me.balance++
+    me.hugs_received++
+    me.total_hugs++
+    return json(accepted)
+  }
   if (path === '/hugs/slots/buy' && method === 'POST') {
-    if (state.slots >= 5 || me.balance < 20) return unavailable()
+    const price = slots().next_slot_cost
+    if (price == null || me.balance < price) return unavailable()
     state.slots++
-    me.balance -= 20
+    me.balance -= price
     return json({ slots: slots(), new_balance: me.balance })
   }
   if (path.startsWith('/hugs/') && id === 'cancel' && method === 'POST') {
@@ -213,7 +272,11 @@ async function api(path: string, url: URL, req: Request, state: ReturnType<typeo
     let base = state.baseSeconds.get(who) ?? 3600
     if (id === 'upgrade' && method === 'POST') {
       if (me.balance < 5 || base <= 300) return unavailable()
+      const previous = base
       base = Math.max(300, base - 600)
+      if (who === 'nana')
+        state.cooldownUntil -=
+          (previous - base) * 1000 * (1 - intimacy(who).cooldown_reduction_pct / 100)
       state.baseSeconds.set(who, base)
       me.balance -= 5
     }
@@ -226,7 +289,7 @@ async function api(path: string, url: URL, req: Request, state: ReturnType<typeo
       can_hug: !remaining && !blocked.has(who),
       remaining_seconds: remaining,
       cooldown_seconds: base,
-      effective_cooldown_seconds: Math.max(300, (base * (100 - reduction)) / 100),
+      effective_cooldown_seconds: (base * (100 - reduction)) / 100,
       intimacy_reduction_pct: reduction,
     })
   }
@@ -243,6 +306,7 @@ async function api(path: string, url: URL, req: Request, state: ReturnType<typeo
       id: crypto.randomUUID(),
       receiver_id: id,
       receiver_username: id,
+      receiver_display_name: friends.find((f) => f.id === id)?.display_name,
       giver_id: me.id,
       created_at: new Date().toISOString(),
       hug_type: hug_type || 'standard',
@@ -278,8 +342,9 @@ async function api(path: string, url: URL, req: Request, state: ReturnType<typeo
     case '/intimacy/connections':
 
     case '/hugs/activity':
-    case '/hugs/inbox':
       return json([])
+    case '/hugs/inbox':
+      return json(inbox)
     case '/users/me/blocked':
       return json(friends.filter((f) => blocked.has(f.id)))
     case '/streaks/top':
@@ -295,7 +360,7 @@ async function api(path: string, url: URL, req: Request, state: ReturnType<typeo
           })),
       )
     case '/hugs/inbox/count':
-      return json({ count: 0 })
+      return json({ count: inbox.length })
     case '/hugs/outgoing':
       return json({ hugs: [...outgoing.values()], slots: slots() })
     case '/hugs/history':
