@@ -25,7 +25,9 @@ type service interface {
 	AdminClearPromotion(ctx context.Context, id uuid.UUID) (*models.User, error)
 	AdminDeleteUser(ctx context.Context, id uuid.UUID) error
 	CreateAnnouncement(ctx context.Context, adminID uuid.UUID, message string) (*models.Announcement, error)
-	DeactivateAnnouncement(ctx context.Context, id uuid.UUID) error
+	ListAnnouncements(ctx context.Context) ([]models.Announcement, error)
+	UpdateAnnouncement(ctx context.Context, id uuid.UUID, message string, active bool) (bool, error)
+	DeleteAnnouncement(ctx context.Context, id uuid.UUID) error
 }
 
 type AdminHandler struct {

@@ -82,15 +82,13 @@ type telegramLinkStore interface {
 
 type announcementRepo interface {
 	GetActiveForUser(ctx context.Context, userID uuid.UUID) (*models.Announcement, error)
-	GetActive(ctx context.Context) (*models.Announcement, error)
+	List(ctx context.Context) ([]models.Announcement, error)
 	Create(ctx context.Context, message string, createdBy uuid.UUID) (*models.Announcement, error)
-	Deactivate(ctx context.Context, id uuid.UUID) error
+	Update(ctx context.Context, id uuid.UUID, message string, active bool) (bool, error)
+	Delete(ctx context.Context, id uuid.UUID) error
 	Dismiss(ctx context.Context, announcementID, userID uuid.UUID) error
 }
 
-// AnnouncementCallback is called when an announcement is created or removed.
-type AnnouncementCallback func(announcement *models.Announcement)
-type AnnouncementRemovedCallback func(id uuid.UUID)
 type PromotionUpdatedCallback func()
 
 type service struct {
@@ -103,9 +101,9 @@ type service struct {
 	botUsername       string
 	tx                transactor
 
-	onAnnouncementCreated AnnouncementCallback
-	onAnnouncementRemoved AnnouncementRemovedCallback
-	onPromotionUpdated    PromotionUpdatedCallback
+	onAnnouncementChanged   func()
+	onAnnouncementDismissed func(uuid.UUID)
+	onPromotionUpdated      PromotionUpdatedCallback
 }
 
 func New(repo repo, jwtManager jwtManager, opts ...func(*service)) *service {
@@ -151,12 +149,9 @@ func (s *service) SetTelegramLinkStore(ls telegramLinkStore, botUsername string)
 	s.botUsername = botUsername
 }
 
-func (s *service) SetAnnouncementCreatedCallback(cb AnnouncementCallback) {
-	s.onAnnouncementCreated = cb
-}
-
-func (s *service) SetAnnouncementRemovedCallback(cb AnnouncementRemovedCallback) {
-	s.onAnnouncementRemoved = cb
+func (s *service) SetAnnouncementCallbacks(changed func(), dismissed func(uuid.UUID)) {
+	s.onAnnouncementChanged = changed
+	s.onAnnouncementDismissed = dismissed
 }
 
 func (s *service) SetPromotionUpdatedCallback(cb PromotionUpdatedCallback) {

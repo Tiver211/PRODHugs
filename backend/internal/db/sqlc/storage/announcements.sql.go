@@ -16,8 +16,8 @@ const createAnnouncement = `-- name: CreateAnnouncement :one
 WITH deactivated AS (
     UPDATE announcements SET active = FALSE WHERE active = TRUE
 )
-INSERT INTO announcements (message, created_by)
-VALUES ($1::text, $2::uuid)
+INSERT INTO announcements (message, created_by, created_at)
+VALUES ($1::text, $2::uuid, statement_timestamp())
 RETURNING id, message, created_at, created_by, active
 `
 
@@ -39,61 +39,47 @@ func (q *Queries) CreateAnnouncement(ctx context.Context, arg CreateAnnouncement
 	return i, err
 }
 
-const deactivateAnnouncement = `-- name: DeactivateAnnouncement :exec
-UPDATE announcements SET active = FALSE WHERE id = $1
+const deleteAnnouncement = `-- name: DeleteAnnouncement :exec
+DELETE FROM announcements WHERE id = $1
 `
 
-func (q *Queries) DeactivateAnnouncement(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deactivateAnnouncement, id)
+func (q *Queries) DeleteAnnouncement(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteAnnouncement, id)
 	return err
 }
 
 const dismissAnnouncement = `-- name: DismissAnnouncement :exec
 INSERT INTO announcement_dismissals (announcement_id, user_id)
-VALUES ($1, $2)
+SELECT a.id, u.id FROM announcements a
+JOIN users u ON u.id = $1::uuid
+WHERE a.id = $2::uuid AND a.active
+  AND (u.created_at IS NULL OR u.created_at <= a.created_at)
+FOR KEY SHARE OF a
 ON CONFLICT DO NOTHING
 `
 
 type DismissAnnouncementParams struct {
-	AnnouncementID uuid.UUID
 	UserID         uuid.UUID
+	AnnouncementID uuid.UUID
 }
 
 func (q *Queries) DismissAnnouncement(ctx context.Context, arg DismissAnnouncementParams) error {
-	_, err := q.db.Exec(ctx, dismissAnnouncement, arg.AnnouncementID, arg.UserID)
+	_, err := q.db.Exec(ctx, dismissAnnouncement, arg.UserID, arg.AnnouncementID)
 	return err
-}
-
-const getActiveAnnouncement = `-- name: GetActiveAnnouncement :one
-SELECT id, message, created_at, created_by, active
-FROM announcements
-WHERE active = TRUE
-ORDER BY created_at DESC
-LIMIT 1
-`
-
-func (q *Queries) GetActiveAnnouncement(ctx context.Context) (Announcement, error) {
-	row := q.db.QueryRow(ctx, getActiveAnnouncement)
-	var i Announcement
-	err := row.Scan(
-		&i.ID,
-		&i.Message,
-		&i.CreatedAt,
-		&i.CreatedBy,
-		&i.Active,
-	)
-	return i, err
 }
 
 const getActiveAnnouncementForUser = `-- name: GetActiveAnnouncementForUser :one
 SELECT a.id, a.message, a.created_at, a.created_by
 FROM announcements a
-WHERE a.active = TRUE
+JOIN users u ON u.id = $1::uuid
+WHERE a.active
+  -- Legacy accounts predate the registration timestamp column.
+  AND (u.created_at IS NULL OR u.created_at <= a.created_at)
   AND NOT EXISTS (
     SELECT 1 FROM announcement_dismissals ad
-    WHERE ad.announcement_id = a.id AND ad.user_id = $1::uuid
+    WHERE ad.announcement_id = a.id AND ad.user_id = u.id
   )
-ORDER BY a.created_at DESC
+ORDER BY a.created_at DESC, a.id DESC
 LIMIT 1
 `
 
@@ -112,6 +98,72 @@ func (q *Queries) GetActiveAnnouncementForUser(ctx context.Context, userID uuid.
 		&i.Message,
 		&i.CreatedAt,
 		&i.CreatedBy,
+	)
+	return i, err
+}
+
+const listAnnouncements = `-- name: ListAnnouncements :many
+SELECT id, message, created_at, created_by, active FROM announcements
+ORDER BY active DESC, created_at DESC, id DESC
+`
+
+func (q *Queries) ListAnnouncements(ctx context.Context) ([]Announcement, error) {
+	rows, err := q.db.Query(ctx, listAnnouncements)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Announcement
+	for rows.Next() {
+		var i Announcement
+		if err := rows.Scan(
+			&i.ID,
+			&i.Message,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.Active,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockAnnouncementPublication = `-- name: LockAnnouncementPublication :exec
+SELECT pg_advisory_xact_lock(7148932601)
+`
+
+func (q *Queries) LockAnnouncementPublication(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockAnnouncementPublication)
+	return err
+}
+
+const updateAnnouncement = `-- name: UpdateAnnouncement :one
+UPDATE announcements SET message = CASE WHEN $1::bool THEN $2::text ELSE message END,
+    active = $1::bool
+WHERE id = $3::uuid AND active
+RETURNING id, message, created_at, created_by, active
+`
+
+type UpdateAnnouncementParams struct {
+	Active  bool
+	Message string
+	ID      uuid.UUID
+}
+
+func (q *Queries) UpdateAnnouncement(ctx context.Context, arg UpdateAnnouncementParams) (Announcement, error) {
+	row := q.db.QueryRow(ctx, updateAnnouncement, arg.Active, arg.Message, arg.ID)
+	var i Announcement
+	err := row.Scan(
+		&i.ID,
+		&i.Message,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.Active,
 	)
 	return i, err
 }

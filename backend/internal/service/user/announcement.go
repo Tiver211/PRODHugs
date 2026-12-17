@@ -8,54 +8,46 @@ import (
 	"github.com/google/uuid"
 )
 
-// GetActiveAnnouncement returns the active announcement for a user (nil if none or dismissed).
 func (s *service) GetActiveAnnouncement(ctx context.Context, userID uuid.UUID) (*models.Announcement, error) {
-	if s.announcementRepo == nil {
-		return nil, nil
-	}
 	return s.announcementRepo.GetActiveForUser(ctx, userID)
 }
 
-// CreateAnnouncement creates a new announcement (admin). Deactivates any previous one.
-func (s *service) CreateAnnouncement(ctx context.Context, adminID uuid.UUID, message string) (*models.Announcement, error) {
-	if s.announcementRepo == nil {
-		return nil, nil
-	}
-
-	a, err := s.announcementRepo.Create(ctx, message, adminID)
-	if err != nil {
-		return nil, err
-	}
-
-	if s.onAnnouncementCreated != nil {
-		s.onAnnouncementCreated(a)
-	}
-
-	return a, nil
+func (s *service) ListAnnouncements(ctx context.Context) ([]models.Announcement, error) {
+	return s.announcementRepo.List(ctx)
 }
 
-// DeactivateAnnouncement removes the announcement for everyone.
-func (s *service) DeactivateAnnouncement(ctx context.Context, id uuid.UUID) error {
-	if s.announcementRepo == nil {
-		return nil
+func (s *service) CreateAnnouncement(ctx context.Context, adminID uuid.UUID, message string) (a *models.Announcement, err error) {
+	err = s.tx.RunInTx(ctx, func(tx context.Context) error {
+		var createErr error
+		a, createErr = s.announcementRepo.Create(tx, message, adminID)
+		return createErr
+	})
+	if err == nil && s.onAnnouncementChanged != nil {
+		s.onAnnouncementChanged()
 	}
-
-	err := s.announcementRepo.Deactivate(ctx, id)
-	if err != nil {
-		return err
-	}
-
-	if s.onAnnouncementRemoved != nil {
-		s.onAnnouncementRemoved(id)
-	}
-
-	return nil
+	return a, err
 }
 
-// DismissAnnouncement dismisses the announcement for a single user.
+func (s *service) UpdateAnnouncement(ctx context.Context, id uuid.UUID, message string, active bool) (bool, error) {
+	updated, err := s.announcementRepo.Update(ctx, id, message, active)
+	if updated && s.onAnnouncementChanged != nil {
+		s.onAnnouncementChanged()
+	}
+	return updated, err
+}
+
+func (s *service) DeleteAnnouncement(ctx context.Context, id uuid.UUID) error {
+	err := s.announcementRepo.Delete(ctx, id)
+	if err == nil && s.onAnnouncementChanged != nil {
+		s.onAnnouncementChanged()
+	}
+	return err
+}
+
 func (s *service) DismissAnnouncement(ctx context.Context, userID, announcementID uuid.UUID) error {
-	if s.announcementRepo == nil {
-		return nil
+	err := s.announcementRepo.Dismiss(ctx, announcementID, userID)
+	if err == nil && s.onAnnouncementDismissed != nil {
+		s.onAnnouncementDismissed(userID)
 	}
-	return s.announcementRepo.Dismiss(ctx, announcementID, userID)
+	return err
 }

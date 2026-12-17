@@ -192,16 +192,8 @@ func New(ctx context.Context, cfg *config.Config, l *slog.Logger) (*App, error) 
 		a.hub.SendToUser(targetUserID, "hug_cancelled", map[string]string{"hug_id": hugID.String()})
 	})
 
-	userService.SetAnnouncementCreatedCallback(func(ann *models.Announcement) {
-		a.hub.Broadcast("announcement", map[string]any{
-			"id":         ann.ID.String(),
-			"message":    ann.Message,
-			"created_at": ann.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
-		})
-	})
-	userService.SetAnnouncementRemovedCallback(func(id uuid.UUID) {
-		a.hub.Broadcast("announcement_removed", map[string]string{"id": id.String()})
-	})
+	// Broadcast only invalidations. Eligibility and dismissals are evaluated per account.
+	userService.SetAnnouncementCallbacks(func() { a.hub.Broadcast("announcement_changed", nil) }, func(id uuid.UUID) { a.hub.SendToUser(id, "announcement_changed", nil) })
 	userService.SetPromotionUpdatedCallback(func() {
 		a.hub.Broadcast("vips_updated", nil)
 	})

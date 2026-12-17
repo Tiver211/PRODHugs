@@ -16,6 +16,7 @@ export interface WSMessage<T = unknown> {
     | 'inbox_count'
     | 'online_count'
     | 'online_users'
+    | 'announcement_changed'
     | 'announcement'
     | 'announcement_removed'
     | 'vips_updated'

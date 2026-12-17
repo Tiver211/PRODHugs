@@ -7,7 +7,7 @@ import { toast } from 'vue-sonner'
 import { useAuthStore } from '@/stores/auth'
 import { useHugsStore, type HugFeedItem, type PendingHugInboxItem } from '@/stores/hugs'
 import { useOnlineStore } from '@/stores/online'
-import { useAnnouncementStore, type Announcement } from '@/stores/announcement'
+import { useAnnouncementStore } from '@/stores/announcement'
 import { useWebSocket } from '@/composables/useWebSocket'
 import { hugCompletedToast } from '@/lib/utils'
 import { Toaster } from '@/components/ui/sonner'
@@ -50,7 +50,6 @@ async function initAuthState() {
     ws.connect()
     hugsStore.fetchInboxCount()
     hugsStore.fetchOutgoing()
-    announcementStore.fetchActive()
     setupGlobalWsListeners()
   }
   authReady.value = true
@@ -142,18 +141,23 @@ function setupGlobalWsListeners() {
     }),
   )
 
-  wsCleanups.push(
-    ws.on<Announcement>('announcement', (data) => {
-      announcementStore.setFromWS(data)
-    }),
-  )
-
-  wsCleanups.push(
-    ws.on<{ id: string }>('announcement_removed', () => {
-      announcementStore.clearFromWS()
-    }),
-  )
+  // Refresh after an announcement changes. The API applies per-user eligibility.
+  for (const event of ['announcement_changed', 'announcement', 'announcement_removed'] as const) {
+    wsCleanups.push(ws.on(event, () => void announcementStore.fetchActive()))
+  }
 }
+
+watch(
+  () => (auth.isAuthenticated ? auth.user?.id : undefined),
+  (id) => {
+    announcementStore.reset()
+    if (id) void announcementStore.fetchActive()
+  },
+  { immediate: true },
+)
+watch(ws.connected, (connected) => {
+  if (connected && auth.isAuthenticated) void announcementStore.fetchActive()
+})
 
 // Watch for auth changes (login/logout)
 watch(
@@ -168,7 +172,6 @@ watch(
       ws.disconnect()
       clearGlobalWsListeners()
       onlineStore.clear()
-      announcementStore.clearFromWS()
       hugsStore.inboxCount = 0
       hugsStore.inbox = []
       hugsStore.outgoingHugs = []
