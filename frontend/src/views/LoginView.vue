@@ -12,8 +12,14 @@ import { Send, Loader2, ArrowRight, Eye, EyeOff } from 'lucide-vue-next'
 const visible = ref(false)
 
 const auth = useAuthStore()
-const { telegramPolling, telegramError, telegramLoading, startTelegramLogin, cancelTelegramLogin } =
-  useTelegramLogin()
+const {
+  botUrl,
+  telegramPolling,
+  telegramError,
+  telegramLoading,
+  startTelegramLogin,
+  cancelTelegramLogin,
+} = useTelegramLogin()
 const username = ref('')
 const password = ref('')
 const serverError = ref('')
@@ -65,12 +71,25 @@ async function handleLogin() {
       </section>
       <section class="signin" aria-labelledby="entry-heading">
         <template v-if="telegramPolling">
-          <Loader2 class="size-8 text-primary animate-spin" />
-          <h2 id="entry-heading">Открой Telegram</h2>
+          <h2 id="entry-heading">Вход через Telegram</h2>
           <p role="status">
-            Нажми Start в боте, чтобы войти или создать аккаунт. Эта страница обновится сама.
+            Нажми «Запустить» в чате с ботом и вернись сюда. Вход завершится автоматически.
           </p>
-          <Button class="w-full" variant="outline" @click="cancelTelegramLogin">Отменить</Button>
+          <Button as-child class="w-full" variant="yellow">
+            <a :href="botUrl" target="_blank" rel="noopener noreferrer"><Send />Открыть Telegram</a>
+          </Button>
+          <div class="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+            <span class="flex items-center gap-2"
+              ><Loader2 class="size-4 animate-spin" />Ждём ответа</span
+            >
+            <button
+              type="button"
+              class="min-h-11 hover:text-foreground"
+              @click="cancelTelegramLogin"
+            >
+              Отменить
+            </button>
+          </div>
         </template>
         <template v-else>
           <h2 id="entry-heading">Вход</h2>

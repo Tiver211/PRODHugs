@@ -4,6 +4,7 @@ import { Send, Eye, EyeOff } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import { useAuthStore } from '@/stores/auth'
 import { authApi, usersApi } from '@/api/client'
+import { useTelegramTab } from '@/composables/useTelegramTab'
 import { useTicker } from '@/composables/useTicker'
 import { validateChangePasswordForm, parseBackendError, type FieldError } from '@/lib/validation'
 import { Button } from '@/components/ui/button'
@@ -22,6 +23,7 @@ function cancelUnlink() {
   unlinkPassword.value = ''
   unlinkError.value = ''
 }
+const tab = useTelegramTab()
 const botUrl = ref('')
 const visible = ref(false)
 let disposed = false
@@ -40,13 +42,14 @@ function cancelLink() {
 }
 
 async function linkTelegram() {
+  tab.prepare()
   telegramError.value = ''
   telegramLoading.value = true
   try {
     const res = await usersApi.createTelegramLinkToken()
     if (disposed) return
     botUrl.value = res.data.bot_url
-    if (botUrl.value) window.open(botUrl.value, '_blank', 'noopener,noreferrer')
+    tab.navigate(botUrl.value)
     // Start polling for link confirmation
     telegramPolling.value = true
     telegramLoading.value = false
@@ -73,6 +76,7 @@ async function linkTelegram() {
     }, 2000)
   } catch (e) {
     const parsed = parseBackendError(e)
+    tab.closePendingTab()
     telegramError.value = parsed.generalError ?? 'Ошибка'
     telegramLoading.value = false
   }
