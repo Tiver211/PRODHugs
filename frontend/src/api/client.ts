@@ -140,12 +140,16 @@ export const authApi = {
   login: (username: string, password: string) => api.post('/auth/login', { username, password }),
   logout: () => api.post('/auth/logout'),
   me: () => api.get('/users/me'),
-  initTelegramLogin: () =>
-    api.post<{ bot_url: string; poll_token: string }>('/auth/telegram/init'),
-  pollTelegramLogin: (pollToken: string) =>
+  initTelegramLogin: (signal: AbortSignal) =>
+    api.post<{ bot_url: string; poll_token: string }>('/auth/telegram/init', undefined, {
+      signal,
+      timeout: 15000,
+    }),
+  pollTelegramLogin: (pollToken: string, signal: AbortSignal) =>
     api.post<{ token: string; user: User }>(
       '/auth/telegram/poll',
       { poll_token: pollToken },
+      { signal, timeout: 10000 },
     ),
 }
 
@@ -154,11 +158,13 @@ export const hugsApi = {
   suggest: (userId: string, hugType?: string, comment?: string, captchaToken?: string) =>
     api.post(
       `/hugs/${userId}`,
-      hugType || comment || captchaToken ? { 
-        ...(hugType ? { hug_type: hugType } : {}), 
-        ...(comment ? { comment } : {}),
-        ...(captchaToken ? { captcha_token: captchaToken } : {}) 
-      } : undefined,
+      hugType || comment || captchaToken
+        ? {
+            ...(hugType ? { hug_type: hugType } : {}),
+            ...(comment ? { comment } : {}),
+            ...(captchaToken ? { captcha_token: captchaToken } : {}),
+          }
+        : undefined,
     ),
   accept: (hugId: string) => api.post(`/hugs/${hugId}/accept`),
   decline: (hugId: string) => api.post(`/hugs/${hugId}/decline`),
@@ -205,7 +211,9 @@ export const usersApi = {
   updateSettings: (data: { gender?: string; display_name?: string | null; tag?: string | null }) =>
     api.put('/users/me/settings', data),
   createTelegramLinkToken: () =>
-    api.post<{ token: string; bot_url: string }>('/users/me/telegram/link-token'),
+    api.post<{ token: string; bot_url: string }>('/users/me/telegram/link-token', undefined, {
+      timeout: 15000,
+    }),
   unlinkTelegram: (password: string) => api.delete('/users/me/telegram', { data: { password } }),
   requestPasswordCode: () => api.post('/users/me/password/code'),
   setPasswordWithCode: (code: string, password: string) =>
@@ -223,13 +231,6 @@ export const leaderboardApi = {
   get: (limit = 20, offset = 0) => api.get('/leaderboard', { params: { limit, offset } }),
 }
 
-// Announcements
-export const announcementsApi = {
-  getActive: () => api.get('/announcements/active'),
-  dismiss: (id: string) => api.post(`/announcements/${id}/dismiss`),
-}
-
-// Admin
 export interface AdminAnnouncement {
   id: string
   message: string
@@ -237,6 +238,13 @@ export interface AdminAnnouncement {
   active: boolean
 }
 
+// Announcements
+export const announcementsApi = {
+  getActive: () => api.get('/announcements/active'),
+  dismiss: (id: string) => api.post(`/announcements/${id}/dismiss`),
+}
+
+// Admin
 export const adminApi = {
   getStats: () => api.get('/admin/stats'),
   getUsers: (limit = 20, offset = 0, q?: string) =>
@@ -249,8 +257,7 @@ export const adminApi = {
     api.put(`/admin/users/${userId}/gender`, { gender }),
   updateDisplayName: (userId: string, displayName: string | null) =>
     api.put(`/admin/users/${userId}/display-name`, { display_name: displayName }),
-  updateTag: (userId: string, tag: string | null) =>
-    api.put(`/admin/users/${userId}/tag`, { tag }),
+  updateTag: (userId: string, tag: string | null) => api.put(`/admin/users/${userId}/tag`, { tag }),
   updateSpecialTag: (userId: string, specialTag: string | null) =>
     api.put(`/admin/users/${userId}/special-tag`, { special_tag: specialTag }),
   updatePassword: (userId: string, password: string) =>
@@ -263,7 +270,7 @@ export const adminApi = {
   deleteUser: (userId: string) => api.delete(`/admin/users/${userId}`),
   listAnnouncements: () => api.get<AdminAnnouncement[]>('/admin/announcements'),
   updateAnnouncement: (id: string, message: string, active: boolean) =>
-    api.put('/admin/announcements/' + id, { message, active }),
+    api.put(`/admin/announcements/${id}`, { message, active }),
   createAnnouncement: (message: string) => api.post('/admin/announcements', { message }),
   deleteAnnouncement: (id: string) => api.delete(`/admin/announcements/${id}`),
 }
@@ -274,8 +281,8 @@ export const adminApi = {
 // legacy.
 
 export const usersApiV2 = {
-  recap2026: (signal:AbortSignal) =>
-    apiV2.get<{hugs:RecapHug[]}>('/users/me/recap/2026',{signal,timeout:15000}),
+  recap2026: (signal: AbortSignal) =>
+    apiV2.get<{ hugs: RecapHug[] }>('/users/me/recap/2026', { signal, timeout: 15000 }),
   // q can include a leading "@" to filter by username substring only.
   search: (q = '', limit = 20, offset = 0) =>
     apiV2.get('/users/search', { params: { q, limit, offset } }),
@@ -318,13 +325,19 @@ export const notesApiV2 = {
 
 // Captcha
 export const captchaApi = {
-  getSudoku: (targetId: string) => api.get<{ id: string; puzzle: number[][] }>('/captcha/sudoku', { params: { target_id: targetId } }),
-  verifyCell: (id: string, row: number, col: number, value: number) =>
-    api.post<{ correct: boolean; errors: number; failed: boolean }>(`/captcha/sudoku/${id}/verify-cell`, {
-      row,
-      col,
-      value,
+  getSudoku: (targetId: string) =>
+    api.get<{ id: string; puzzle: number[][] }>('/captcha/sudoku', {
+      params: { target_id: targetId },
     }),
+  verifyCell: (id: string, row: number, col: number, value: number) =>
+    api.post<{ correct: boolean; errors: number; failed: boolean }>(
+      `/captcha/sudoku/${id}/verify-cell`,
+      {
+        row,
+        col,
+        value,
+      },
+    ),
   completeSudoku: (id: string) =>
     api.post<{ captcha_token: string }>(`/captcha/sudoku/${id}/complete`),
   getCasino: () => api.get<{ id: string; expires_at: string }>('/captcha/casino'),
@@ -333,4 +346,3 @@ export const captchaApi = {
       `/captcha/casino/${id}/spin`,
     ),
 }
-

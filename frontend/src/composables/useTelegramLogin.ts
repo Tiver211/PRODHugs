@@ -1,113 +1,108 @@
-import { ref, onUnmounted } from 'vue'
+import { ref, computed, onUnmounted } from 'vue'
 import { type AxiosError } from 'axios'
 import { authApi } from '@/api/client'
 import { setAccessToken } from '@/lib/token'
 import { useAuthStore } from '@/stores/auth'
 import router from '@/router'
+import { useTelegramTab } from './useTelegramTab'
 
 export function useTelegramLogin() {
   const auth = useAuthStore()
-
-  const telegramPolling = ref(false)
+  const tab = useTelegramTab()
+  const botUrl = ref('')
+  const telegramPolling = computed(() => !!botUrl.value)
   const telegramError = ref<string | null>(null)
   const telegramLoading = ref(false)
+  let session: AbortController | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let poll: (() => Promise<void>) | undefined
 
-  let pollInterval: ReturnType<typeof setInterval> | null = null
-  let pollToken: string | null = null
-  let pollAttempts = 0
-  const MAX_POLL_ATTEMPTS = 150 // 5 minutes at 2-second intervals
+  function stop(message: string | null = null) {
+    session?.abort()
+    session = undefined
+    poll = undefined
+    clearTimeout(timer)
+    document.removeEventListener('visibilitychange', resume)
+    window.removeEventListener('pageshow', resume)
+    tab.closePendingTab()
+    telegramLoading.value = false
+    botUrl.value = ''
+    telegramError.value = message
+  }
 
-  function stopPolling() {
-    if (pollInterval) {
-      clearInterval(pollInterval)
-      pollInterval = null
-    }
-    telegramPolling.value = false
-    pollToken = null
-    pollAttempts = 0
+  function resume() {
+    if (!document.hidden && telegramPolling.value) void poll?.()
   }
 
   async function startTelegramLogin() {
+    if (session) return
     telegramError.value = null
     telegramLoading.value = true
-
+    session = new AbortController()
+    const { signal } = session
+    tab.prepare()
     try {
-      const res = await authApi.initTelegramLogin()
-      const { bot_url, poll_token } = res.data
+      const { data } = await authApi.initTelegramLogin(signal)
+      if (signal.aborted) return
+      if (!data.bot_url || !data.poll_token) throw new Error('Missing Telegram login data')
+      botUrl.value = data.bot_url
+      telegramLoading.value = false
+      tab.navigate(data.bot_url)
 
-      pollToken = poll_token
-      pollAttempts = 0
-      telegramPolling.value = true
-
-      // Open bot in a new tab
-      window.open(bot_url, '_blank')
-
-      // Start polling
-      pollInterval = setInterval(async () => {
-        if (!pollToken) {
-          stopPolling()
-          return
-        }
-
-        pollAttempts++
-        if (pollAttempts >= MAX_POLL_ATTEMPTS) {
-          stopPolling()
-          telegramError.value = 'Время ожидания истекло. Попробуйте снова'
-          return
-        }
-
+      // A successful poll consumes the session. Never overlap it with a
+      // second request when iOS resumes timers on return from Telegram.
+      const expiresAt = Date.now() + 5 * 60_000
+      let pending = false
+      const check = async () => {
+        if (signal.aborted || pending) return
+        clearTimeout(timer)
+        if (Date.now() >= expiresAt) return stop('Время ожидания истекло. Попробуй снова.')
+        pending = true
         try {
-          const pollRes = await authApi.pollTelegramLogin(pollToken)
-
-          if (pollRes.status === 200) {
-            // Login successful
-            stopPolling()
-            const data = pollRes.data
-            auth.token = data.token
-            auth.user = data.user
-            setAccessToken(data.token)
-            localStorage.setItem('user', JSON.stringify(data.user))
+          const result = await authApi.pollTelegramLogin(data.poll_token, signal)
+          if (signal.aborted) return
+          if (result.status === 200) {
+            stop()
+            auth.user = result.data.user
+            setAccessToken(result.data.token)
+            try {
+              localStorage.setItem('user', JSON.stringify(result.data.user))
+            } catch {
+              // Some embedded browsers disable storage. Keep the in-memory session.
+            }
             await router.push('/dashboard')
           }
-          // 202 = still pending, keep polling
-        } catch (err: unknown) {
-          const axiosErr = err as AxiosError<{ message?: string }>
-          if (axiosErr.response?.status === 403) {
-            stopPolling()
-            telegramError.value = axiosErr.response?.data?.message || 'Аккаунт заблокирован'
-          } else if (axiosErr.response?.status === 404) {
-            stopPolling()
-            telegramError.value = 'Сессия истекла. Попробуйте снова'
-          }
-          // Other errors: keep polling (transient network issues)
+        } catch (error) {
+          if (signal.aborted) return
+          const { response } = error as AxiosError<{ message?: string }>
+          if (response?.status === 403) return stop(response.data.message || 'Аккаунт заблокирован')
+          if (response?.status === 404) return stop('Сессия истекла. Попробуй снова.')
+        } finally {
+          pending = false
         }
-      }, 2000)
-    } catch (err: unknown) {
-      const axiosErr = err as AxiosError
-      if (axiosErr.response?.status === 503) {
-        telegramError.value = 'Вход через Telegram недоступен'
-      } else {
-        telegramError.value = 'Не удалось начать вход через Telegram'
+        if (!signal.aborted) timer = setTimeout(check, 2000)
       }
-    } finally {
-      telegramLoading.value = false
+      poll = check
+      document.addEventListener('visibilitychange', resume)
+      window.addEventListener('pageshow', resume)
+      timer = setTimeout(poll, 2000)
+    } catch (error) {
+      if (signal.aborted) return
+      stop(
+        (error as AxiosError).response?.status === 503
+          ? 'Вход через Telegram недоступен'
+          : 'Не удалось начать вход через Telegram',
+      )
     }
   }
 
-  function cancelTelegramLogin() {
-    stopPolling()
-    telegramError.value = null
-  }
-
-  onUnmounted(() => {
-    stopPolling()
-  })
-
+  onUnmounted(() => stop())
   return {
+    botUrl,
     telegramPolling,
     telegramError,
     telegramLoading,
     startTelegramLogin,
-    cancelTelegramLogin,
+    cancelTelegramLogin: () => stop(),
   }
 }
