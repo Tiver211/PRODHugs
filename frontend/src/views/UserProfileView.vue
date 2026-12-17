@@ -10,7 +10,7 @@ import {
   ShieldCheck,
   Flame,
   StickyNote,
-  Pencil,
+  ChevronDown,
   Trash2,
 } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
@@ -43,7 +43,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import HugButton from '@/components/HugButton.vue'
-import RankBadge from '@/components/RankBadge.vue'
+import PersonAvatar from '@/components/PersonAvatar.vue'
+import wave from '@/assets/recap/newwave.png'
+import friend from '@/assets/recap/newfriend.png'
 import UserTag from '@/components/UserTag.vue'
 import StreakCalendar from '@/components/StreakCalendar.vue'
 import StreakBadge from '@/components/StreakBadge.vue'
@@ -122,7 +124,9 @@ async function saveNote() {
   if (!noteEditorCanSave.value || !profile.value) return
   noteEditorSaving.value = true
   try {
-    const saved = await hugsStore.upsertNote(routeKey.value, noteEditorContent.value.trim())
+    const key = routeKey.value
+    const saved = await hugsStore.upsertNote(key, noteEditorContent.value.trim())
+    if (key !== routeKey.value) return
     note.value = saved
     noteEditorOpen.value = false
     toast.success('Заметка сохранена')
@@ -138,7 +142,9 @@ async function deleteNote() {
   if (noteDeleting.value || !profile.value) return
   noteDeleting.value = true
   try {
-    await hugsStore.deleteNote(routeKey.value)
+    const key = routeKey.value
+    await hugsStore.deleteNote(key)
+    if (key !== routeKey.value) return
     note.value = null
     noteDeleteConfirmOpen.value = false
     toast.success('Заметка удалена')
@@ -157,13 +163,20 @@ const viewerIsA = computed(() => {
 })
 
 async function load() {
+  const key = routeKey.value
   loading.value = true
+  error.value = ''
+  profile.value = null
+  cooldown.value = null
+  noteEditorOpen.value = false
+  noteDeleteConfirmOpen.value = false
   pairStreak.value = null
   topStreaks.value = []
   note.value = null
   try {
     // v2 profile endpoint accepts UUID or username — pass routeKey as-is.
-    const loaded = await hugsStore.getUserProfile(routeKey.value)
+    const loaded = await hugsStore.getUserProfile(key)
+    if (key !== routeKey.value) return
     profile.value = loaded
 
     // If the user navigated by UUID, swap the URL to the canonical
@@ -174,56 +187,48 @@ async function load() {
         name: 'user-profile-by-username',
         params: { username: loaded.username },
       })
+      return
     }
 
     const meId = auth.user?.id
     const viewingSelf = meId === loaded.id
     if (!viewingSelf && !loaded.is_blocked) {
       const [cd, streak] = await Promise.all([
-        hugsStore.getCooldown(loaded.id),
+        hugsStore.getCooldown(loaded.id).catch(() => null),
         hugsStore.getPairStreak(loaded.id).catch(() => null),
       ])
+      if (key !== routeKey.value) return
       cooldown.value = cd
       pairStreak.value = streak
     }
     if (viewingSelf) {
-      topStreaks.value = await hugsStore.getTopStreaks().catch(() => [])
+      const streaks = await hugsStore.getTopStreaks().catch(() => [])
+      if (key !== routeKey.value) return
+      topStreaks.value = streaks
     }
-    // Notes are author-private — always fetch (including self) and tolerate
-    // failures (note display is non-critical, profile already loaded).
-    // Capture the routeKey that initiated this request so a slow response
-    // can't overwrite the note shown for a different profile if the user
-    // navigates away mid-fetch.
-    const noteFetchKey = routeKey.value
-    hugsStore.getNote(noteFetchKey).then((n) => {
-      if (noteFetchKey !== routeKey.value) return
-      note.value = n
-    }).catch(() => {
-      // Ignore — note section just stays empty.
-    })
+    const saved = await hugsStore.getNote(key).catch(() => null)
+    if (key === routeKey.value) note.value = saved
   } catch {
-    error.value = 'Пользователь не найден'
+    if (key === routeKey.value) error.value = 'Не удалось загрузить профиль'
   } finally {
-    loading.value = false
+    if (key === routeKey.value) loading.value = false
   }
 }
 
 async function toggleBlock() {
   if (blocking.value || !profile.value) return
+  const key = routeKey.value
   blocking.value = true
   try {
     if (isBlocked.value) {
       await hugsStore.unblockUser(userId.value)
-      profile.value = { ...profile.value, is_blocked: false }
+      if (key !== routeKey.value) return
       toast.success('Пользователь разблокирован')
-      // Reload cooldown now that they're unblocked
-      try {
-        cooldown.value = await hugsStore.getCooldown(userId.value)
-      } catch {
-        // Ignore
-      }
+      // Reload the pair details after unblocking
+      await load()
     } else {
       await hugsStore.blockUser(userId.value)
+      if (key !== routeKey.value) return
       profile.value = { ...profile.value, is_blocked: true }
       cooldown.value = null
       toast.success('Пользователь заблокирован')
@@ -239,7 +244,11 @@ async function toggleBlock() {
 async function upgrade() {
   upgrading.value = true
   try {
-    cooldown.value = await hugsStore.upgradeCooldown(userId.value)
+    const id = userId.value
+    const updated = await hugsStore.upgradeCooldown(id)
+    if (id !== userId.value) return
+    cooldown.value = updated
+    hugsStore.triggerCooldownRefresh(id)
     toast.success('Кулдаун уменьшен!')
   } catch (e: unknown) {
     const err = e as { response?: { data?: { message?: string } } }
@@ -253,7 +262,9 @@ async function onHugged() {
   // Suggesting a hug doesn't change stats — just refresh cooldown state
   if (!isMe.value) {
     try {
-      cooldown.value = await hugsStore.getCooldown(userId.value)
+      const id = userId.value
+      const updated = await hugsStore.getCooldown(id)
+      if (id === userId.value) cooldown.value = updated
     } catch {
       // Ignore
     }
@@ -271,7 +282,7 @@ watch(routeKey, (next, prev) => {
 </script>
 
 <template>
-  <div class="content-page space-y-6">
+  <div class="content-page profile-page space-y-6">
     <div v-if="loading" class="space-y-4">
       <Skeleton class="h-40 w-full rounded-lg sm:h-32" />
       <div class="grid grid-cols-3 gap-2 sm:gap-4">
@@ -281,195 +292,137 @@ watch(routeKey, (next, prev) => {
       </div>
     </div>
 
-    <div v-else-if="error" class="blank">{{ error }}</div>
+    <div v-else-if="error" class="blank">
+      {{ error }}
+      <button class="block mx-auto mt-3 text-primary" @click="load">Попробовать снова</button>
+    </div>
 
     <template v-else-if="profile">
-      <!-- Profile header -->
-      <Card class="bg-linear-to-br from-card via-card to-primary/10 sm:py-6">
-        <CardContent class="p-4">
-          <!-- Mobile: stacked layout -->
+      <section class="identity">
+        <PersonAvatar :user="profile" class="size-16 text-xl sm:size-20 sm:text-2xl" />
+        <div class="min-w-0 wrap-anywhere">
+          <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">
+            {{ profile.display_name || profile.username }}
+          </h1>
           <div
-            class="flex flex-col items-center gap-3 text-center sm:flex-row sm:items-center sm:gap-5 sm:text-left"
+            class="flex flex-wrap gap-x-2 gap-y-1 items-center text-sm text-muted-foreground mt-1"
           >
-            <Avatar class="size-20 sm:size-24">
-              <AvatarFallback class="text-2xl">
-                {{ (profile.display_name || profile.username).slice(0, 2).toUpperCase() }}
-              </AvatarFallback>
-            </Avatar>
-            <div class="min-w-0 flex-1 space-y-2 wrap-anywhere">
-              <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">
-                {{ profile.display_name || profile.username }}
-              </h1>
-              <p v-if="profile.display_name" class="text-xs text-muted-foreground">
-                @{{ profile.username }}
-              </p>
-              <div class="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
-                <RankBadge :rank="profile.rank" />
-                <UserTag :tag="profile.tag" size="md" />
-                <span v-if="profile.special_tag" class="text-xs text-prod-yellow">
-                  {{ profile.special_tag }}
-                </span>
-                <span v-else class="text-xs text-muted-foreground">
-                  {{ profile.role === 'admin' ? 'Администратор' : 'Пользователь' }}
-                </span>
-              </div>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <HugButton
-                v-if="!isMe && !isBlocked"
-                :userId="userId"
-                :username="profile.display_name || profile.username"
-                size="lg"
-                @hugged="onHugged"
-              />
-              <DropdownMenu>
-                <DropdownMenuTrigger as-child>
-                  <Button variant="ghost" size="icon-sm" aria-label="Действия с профилем">
-                    <MoreHorizontal class="size-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" class="w-48">
-                  <DropdownMenuItem v-if="!note" @click="openNoteEditor">
-                    <StickyNote class="size-4" />
-                    Добавить заметку
-                  </DropdownMenuItem>
-                  <DropdownMenuItem v-if="!isMe" @click="toggleBlock" :disabled="blocking">
-                    <template v-if="isBlocked">
-                      <ShieldCheck class="size-4" />
-                      Разблокировать
-                    </template>
-                    <template v-else>
-                      <Ban class="size-4" />
-                      Заблокировать
-                    </template>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
+            <span v-if="profile.display_name">@{{ profile.username }}</span>
+            <span class="text-primary">{{ profile.rank }}</span>
+            <UserTag :tag="profile.tag" size="md" />
+            <span v-if="profile.special_tag">{{ profile.special_tag }}</span>
+            <span v-else-if="profile.role === 'admin'">Администратор</span>
           </div>
-        </CardContent>
-      </Card>
-
-      <!-- Private note (visible only to the author). Shown only when one exists;
-           the empty state is just the "Добавить заметку" dropdown entry. -->
-      <div
-        v-if="note"
-        class="rounded-[10px] border border-prod-yellow/30 bg-prod-yellow/5 p-3 space-y-1.5"
-      >
-        <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <StickyNote class="size-3.5 text-prod-yellow" />
-            <span v-if="isMe">Заметка о самом себе (видна только вам)</span>
-            <span v-else>Заметка (видна только вам)</span>
-          </div>
-          <div class="flex items-center gap-0.5">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              class="size-7"
-              @click="openNoteEditor"
-              title="Редактировать"
-            >
-              <Pencil class="size-3.5" />
+        </div>
+        <DropdownMenu v-if="!isMe">
+          <DropdownMenuTrigger as-child>
+            <Button variant="ghost" size="icon" class="size-11" aria-label="Действия с профилем">
+              <MoreHorizontal class="size-4" />
             </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              class="size-7 text-destructive hover:text-destructive"
-              @click="noteDeleteConfirmOpen = true"
-              title="Удалить"
-            >
-              <Trash2 class="size-3.5" />
-            </Button>
-          </div>
-        </div>
-        <p class="whitespace-pre-wrap break-words text-sm">{{ note.content }}</p>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" class="w-48">
+            <DropdownMenuItem @click="toggleBlock" :disabled="blocking">
+              <template v-if="isBlocked">
+                <ShieldCheck class="size-4" />
+                Разблокировать
+              </template>
+              <template v-else>
+                <Ban class="size-4" />
+                Заблокировать
+              </template>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </section>
+      <div class="profile-actions" :class="{ single: isMe || isBlocked }">
+        <HugButton
+          v-if="!isMe && !isBlocked"
+          :key="userId"
+          :user-id="userId"
+          :username="profile.display_name || profile.username"
+          size="lg"
+          expand
+          @hugged="onHugged"
+        />
+        <Button variant="secondary" class="h-11 rounded-xl" @click="openNoteEditor">
+          <StickyNote />{{ note ? 'Править' : 'Заметка' }}
+        </Button>
       </div>
-
-      <!-- Stats -->
-      <div class="grid grid-cols-3 gap-2 sm:gap-4">
-        <div class="rounded-2xl border bg-card p-2.5 sm:p-5">
-          <p class="text-[11px] text-muted-foreground sm:text-xs">Всего</p>
-          <div class="mt-2 text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl text-primary">
-            {{ profile.total_hugs }}
-          </div>
-          <p
-            v-if="!isMe && profile.mutual_total != null"
-            class="mt-0.5 text-[10px] text-muted-foreground sm:text-xs"
-          >
-            {{ profile.mutual_total }} из них с тобой
-          </p>
+      <section v-if="note" class="rounded-2xl bg-card px-4 py-3">
+        <div class="flex items-center justify-between text-sm text-muted-foreground">
+          <h2>Заметка видна только тебе</h2>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Удалить заметку"
+            @click="noteDeleteConfirmOpen = true"
+            ><Trash2
+          /></Button>
         </div>
-        <div class="rounded-2xl border bg-card p-2.5 sm:p-5">
-          <p class="text-[11px] text-muted-foreground sm:text-xs">Отправлено</p>
-          <div class="mt-2 text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl">
-            {{ profile.hugs_given }}
-          </div>
-          <p
-            v-if="!isMe && profile.mutual_given != null"
-            class="mt-0.5 text-[10px] text-muted-foreground sm:text-xs"
-          >
-            {{ profile.mutual_given }} из них тебе
+        <p class="whitespace-pre-wrap wrap-anywhere">{{ note.content }}</p>
+      </section>
+      <section class="pairing" v-if="!isMe && !isBlocked && profile.mutual_total != null">
+        <div class="art"><img :src="wave" alt="" /><img :src="friend" alt="" /></div>
+        <template v-if="profile.mutual_total">
+          <h2>Вы обнялись</h2>
+          <strong :class="{ long: profile.mutual_total >= 1000 }">{{
+            plural(profile.mutual_total, 'раз', 'раза', 'раз')
+          }}</strong>
+          <p v-if="profile.mutual_received != null && profile.mutual_given != null">
+            От тебя {{ profile.mutual_received }} · Тебе {{ profile.mutual_given }}
           </p>
+        </template>
+        <h2 v-else class="text-xl">Вы ещё не обнимались</h2>
+      </section>
+      <section v-if="!isMe && !isBlocked && profile.intimacy" class="space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-semibold text-lg">Близость</h2>
+          <span class="text-primary">{{ profile.intimacy.tier_name }}</span>
         </div>
-        <div class="rounded-2xl border bg-card p-2.5 sm:p-5">
-          <p class="text-[11px] text-muted-foreground sm:text-xs">Принято</p>
-          <div class="mt-2 text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl">
-            {{ profile.hugs_received }}
-          </div>
-          <p
-            v-if="!isMe && profile.mutual_received != null"
-            class="mt-0.5 text-[10px] text-muted-foreground sm:text-xs"
+        <div class="flex flex-wrap gap-1 justify-between text-sm text-muted-foreground">
+          <span>Уровень {{ profile.intimacy.tier }}</span>
+          <span v-if="profile.intimacy.next_tier_at"
+            >{{ profile.intimacy.raw_score }} из
+            {{ plural(profile.intimacy.next_tier_at, 'очка', 'очков', 'очков') }}</span
           >
-            {{ profile.mutual_received }} из них от тебя
-          </p>
+          <span v-else>Максимальный уровень</span>
         </div>
-      </div>
-
-      <!-- Intimacy section -->
-      <Card v-if="!isMe && !isBlocked && profile.intimacy">
-        <CardHeader>
-          <CardTitle class="flex items-center gap-2 text-base">
-            Близость
-          </CardTitle>
-          <CardDescription>
-            {{ profile.intimacy.tier_name }} (уровень {{ profile.intimacy.tier }})
-          </CardDescription>
-        </CardHeader>
-        <CardContent class="space-y-3">
-          <!-- Progress bar to next tier -->
-          <div v-if="profile.intimacy.next_tier_at != null">
-            <div class="flex items-center justify-between text-xs text-muted-foreground mb-1">
-              <span>{{ profile.intimacy.raw_score }} очков</span>
-              <span>{{ profile.intimacy.next_tier_at }}</span>
-            </div>
-            <div class="h-2 w-full rounded-full bg-muted overflow-hidden">
-              <div
-                class="h-full rounded-full bg-prod-yellow transition-all"
-                :style="{
-                  width:
-                    Math.min(
-                      (profile.intimacy.raw_score / profile.intimacy.next_tier_at!) * 100,
-                      100,
-                    ) + '%',
-                }"
-              />
-            </div>
+        <progress
+          v-if="profile.intimacy.next_tier_at"
+          aria-label="Близость до следующего уровня"
+          :value="profile.intimacy.raw_score"
+          :max="profile.intimacy.next_tier_at"
+        />
+        <p
+          v-if="profile.intimacy.cooldown_reduction_pct || profile.intimacy.bonus_coins"
+          class="text-sm text-muted-foreground"
+        >
+          <template v-if="profile.intimacy.cooldown_reduction_pct"
+            >Пауза короче на {{ profile.intimacy.cooldown_reduction_pct }}%.
+          </template>
+          <template v-if="profile.intimacy.bonus_coins"
+            >За объятие ещё
+            {{
+              plural(profile.intimacy.bonus_coins, 'обниманя', 'обнимани', 'обнимань')
+            }}.</template
+          >
+        </p>
+      </section>
+      <details :open="isMe" class="all-stats">
+        <summary>
+          Все объятия <b>{{ profile.total_hugs }}</b><ChevronDown :size="18" />
+        </summary>
+        <dl class="flex flex-wrap gap-5 pt-2 pb-4">
+          <div>
+            <dt>Отправлено</dt>
+            <dd>{{ profile.hugs_given }}</dd>
           </div>
-          <div v-else class="text-xs text-muted-foreground">
-            {{ profile.intimacy.raw_score }} очков (максимальный уровень)
+          <div>
+            <dt>Принято</dt>
+            <dd>{{ profile.hugs_received }}</dd>
           </div>
-          <!-- Bonuses summary -->
-          <div class="flex flex-wrap gap-2 text-xs text-muted-foreground">
-            <span v-if="profile.intimacy.cooldown_reduction_pct > 0">
-              Кулдаун -{{ profile.intimacy.cooldown_reduction_pct }}%
-            </span>
-            <span v-if="profile.intimacy.bonus_coins > 0">
-              +{{ profile.intimacy.bonus_coins }} бонусных обнимань за обнимашку
-            </span>
-          </div>
-        </CardContent>
-      </Card>
+        </dl>
+      </details>
 
       <!-- Pair streak section (viewing another user) -->
       <Card v-if="!isMe && !isBlocked && pairStreak">
@@ -498,7 +451,7 @@ watch(routeKey, (next, prev) => {
             <Flame class="size-4" />
             Активные серии
           </CardTitle>
-          <CardDescription>Ваши лучшие текущие серии обнимашек</CardDescription>
+          <CardDescription>С кем ты обнимаешься каждый день</CardDescription>
         </CardHeader>
         <CardContent class="space-y-3">
           <RouterLink
@@ -525,7 +478,9 @@ watch(routeKey, (next, prev) => {
                 :tier-name="entry.tier_name"
                 :streak-days="entry.current_streak"
               />
-              <span v-else class="text-sm font-semibold tabular-nums">{{ plural(entry.current_streak, 'день', 'дня', 'дней') }}</span>
+              <span v-else class="text-sm font-semibold tabular-nums">{{
+                plural(entry.current_streak, 'день', 'дня', 'дней')
+              }}</span>
             </div>
           </RouterLink>
         </CardContent>
@@ -548,9 +503,10 @@ watch(routeKey, (next, prev) => {
           </CardTitle>
           <CardDescription>
             <template v-if="cooldown.intimacy_reduction_pct > 0">
-              Эффективный: {{ Math.floor(cooldown.effective_cooldown_seconds / 60) }} мин.
-              (базовый {{ Math.floor(cooldown.cooldown_seconds / 60) }} мин.,
-              -{{ cooldown.intimacy_reduction_pct }}% от близости)
+              Эффективный: {{ Math.floor(cooldown.effective_cooldown_seconds / 60) }} мин. (базовый
+              {{ Math.floor(cooldown.cooldown_seconds / 60) }} мин., -{{
+                cooldown.intimacy_reduction_pct
+              }}% от близости)
             </template>
             <template v-else>
               Текущий кулдаун: {{ Math.floor(cooldown.cooldown_seconds / 60) }} мин.
@@ -585,17 +541,18 @@ watch(routeKey, (next, prev) => {
         <DialogHeader>
           <DialogTitle>{{ note ? 'Изменить заметку' : 'Новая заметка' }}</DialogTitle>
           <DialogDescription>
-            Заметка приватная — её увидите только вы. До {{ MAX_NOTE_LEN }} символов.
+            Заметку видишь только ты. До {{ MAX_NOTE_LEN }} символов.
           </DialogDescription>
         </DialogHeader>
         <Textarea
           v-model="noteEditorContent"
           @input="onNoteEditorInput"
           rows="4"
-          placeholder="Заметка о пользователе..."
+          aria-label="Текст заметки"
+          placeholder="Что хочешь запомнить?"
         />
         <div class="flex items-center justify-between text-xs text-muted-foreground">
-          <span>{{ noteRemainingChars }} символов осталось</span>
+          <span>Осталось {{ plural(noteRemainingChars, 'символ', 'символа', 'символов') }}</span>
         </div>
         <DialogFooter class="gap-2 sm:gap-3">
           <Button variant="outline" @click="noteEditorOpen = false" :disabled="noteEditorSaving">
@@ -613,16 +570,10 @@ watch(routeKey, (next, prev) => {
       <DialogContent class="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>Удалить заметку?</DialogTitle>
-          <DialogDescription>
-            Заметку нельзя будет восстановить.
-          </DialogDescription>
+          <DialogDescription> Заметку нельзя будет восстановить. </DialogDescription>
         </DialogHeader>
         <DialogFooter class="gap-2 sm:gap-3">
-          <Button
-            variant="outline"
-            @click="noteDeleteConfirmOpen = false"
-            :disabled="noteDeleting"
-          >
+          <Button variant="outline" @click="noteDeleteConfirmOpen = false" :disabled="noteDeleting">
             Отмена
           </Button>
           <Button variant="destructive" @click="deleteNote" :disabled="noteDeleting">
@@ -633,3 +584,138 @@ watch(routeKey, (next, prev) => {
     </Dialog>
   </div>
 </template>
+
+<style scoped>
+.profile-page {
+  max-width: 740px;
+}
+.identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+}
+.profile-actions {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 12px;
+}
+.profile-actions.single {
+  grid-template-columns: auto;
+  justify-content: start;
+}
+.pairing {
+  position: relative;
+  overflow: hidden;
+  padding: clamp(20px, 4vw, 36px);
+  isolation: isolate;
+  background: var(--lilac);
+  color: #191623;
+  border-radius: 18px;
+  container-type: inline-size;
+  display: grid;
+  align-content: center;
+  min-height: clamp(128px, 28vw, 184px);
+}
+.pairing h2 {
+  font-weight: 620;
+  max-width: 58%;
+}
+.pairing strong {
+  display: block;
+  font-size: clamp(34px, 14cqw, 70px);
+  letter-spacing: -0.05em;
+  line-height: 1.1;
+  margin: 4px 0 18px;
+  font-weight: 780;
+  max-width: 60%;
+  overflow-wrap: anywhere;
+}
+.pairing strong.long {
+  font-size: min(10cqw, 56px);
+}
+.pairing p {
+  font-size: 14px;
+  max-width: 61%;
+}
+.art {
+  position: absolute;
+  display: flex;
+  right: 2%;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 38%;
+  max-width: 204px;
+  z-index: -1;
+}
+.art img {
+  width: 55%;
+  image-rendering: pixelated;
+  transform: rotate(9deg);
+}
+.art img + img {
+  transform: scaleX(-1) rotate(9deg);
+  margin: 10% 0 0 -12%;
+}
+progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  appearance: none;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--border);
+}
+progress::-webkit-progress-bar {
+  background: var(--border);
+}
+progress::-webkit-progress-value {
+  background: var(--acid);
+}
+progress::-moz-progress-bar {
+  background: var(--acid);
+}
+.all-stats {
+  border-block: 1px solid var(--border);
+}
+summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 16px;
+  cursor: pointer;
+}
+summary:focus-visible {
+  outline: 2px solid var(--ring);
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary b {
+  margin-left: auto;
+}
+details[open] summary svg {
+  transform: rotate(180deg);
+}
+dt {
+  font-size: 14px;
+  color: var(--muted-foreground);
+}
+dd {
+  font-size: 22px;
+  font-weight: 600;
+}
+@media (max-width: 370px) {
+  .profile-actions {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .identity {
+    gap: 9px;
+  }
+  .pairing p {
+    font-size: 13px;
+  }
+}
+</style>

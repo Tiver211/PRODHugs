@@ -2,8 +2,9 @@
 // No upstream API or credentials. Demo state is reset on restart.
 import { join } from 'node:path'
 
-const me = {
+const viewer = {
   id: 'mishanya',
+  telegram_id: 123456,
   username: 'mishanya',
   display_name: 'Мишаня',
   gender: 'male',
@@ -21,6 +22,7 @@ const friends = [
   ['albert', 'Альберт', 'male'],
   ['asya', 'Ася', 'female'],
   ['mira', 'Мира', 'female'],
+  ['longname', 'Александра с очень длинным именем', 'female'],
 ].map(([username, display_name, gender], i) => ({
   id: username,
   username,
@@ -32,13 +34,14 @@ const friends = [
   hugs_given: 260 - i * 36,
   hugs_received: 280 - i * 40,
   rank: i === 0 ? 'Легенда' : 'Мастер обнимашек',
-  mutual_total: i === 0 ? 86 : 18,
-  mutual_given: i === 0 ? 45 : 10,
-  mutual_received: i === 0 ? 41 : 8,
+  avg_response_time: [180, null, 720, 42, null, 123][i],
+  mutual_total: i === 0 ? 86 : i === 4 ? 0 : 18,
+  mutual_given: i === 0 ? 45 : i === 4 ? 0 : 10,
+  mutual_received: i === 0 ? 41 : i === 4 ? 0 : 8,
 }))
-const people = [me, ...friends]
+const me = viewer
 const history = Array.from({ length: 30 }, (_, i) => {
-  const friend = friends[i % friends.length]!
+  const friend = friends[i % 4]!
   const [giver, receiver] = i % 2 ? [friend, me] : [me, friend]
   const created_at = new Date(Date.now() - (i * 160 + 11) * 60000).toISOString()
   return {
@@ -60,18 +63,170 @@ const history = Array.from({ length: 30 }, (_, i) => {
   }
 })
 
-let claimed = false
+function createSession() {
+  return {
+    me: { ...viewer },
+    claimed: false,
+    codeActive: false,
+    slots: 2,
+    notes: new Map<string, string>(),
+    blocked: new Set<string>(),
+    outgoing: new Map<
+      string,
+      {
+        id: string
+        receiver_id: string
+        receiver_username: string
+        giver_id: string
+        created_at: string
+        hug_type: string
+        comment?: string
+      }
+    >(),
+    cooldownUntil: Date.now() + 1248000,
+    baseSeconds: new Map<string, number>(),
+  }
+}
+const sessions = new Map<string, ReturnType<typeof createSession>>()
+function intimacy(id: string) {
+  const close = id === 'tiver'
+  const newPair = id === 'mira'
+  return {
+    tier: close ? 4 : newPair ? 0 : 2,
+    tier_name: close ? 'Близкие' : newPair ? 'Незнакомцы' : 'Приятели',
+    raw_score: close ? 67 : newPair ? 0 : 18,
+    next_tier_at: close ? 80 : newPair ? 5 : 30,
+    cooldown_reduction_pct: close ? 40 : newPair ? 0 : 20,
+    bonus_coins: close ? 2 : newPair ? 0 : 1,
+    available_hug_types: close
+      ? ['standard', 'warm', 'group', 'bear', 'agressive']
+      : newPair
+        ? ['standard']
+        : ['standard', 'bear', 'agressive'],
+  }
+}
+
 const missing = () => Response.json({ message: 'Нет данных в демоверсии' }, { status: 404 })
-function api(path: string, url: URL, method: string) {
+async function api(path: string, url: URL, req: Request, state: ReturnType<typeof createSession>) {
+  const { me, notes, blocked, outgoing } = state
+  const method = req.method
+  const slots = () => ({
+    used_slots: outgoing.size,
+    total_slots: state.slots,
+    next_slot_cost: state.slots >= 5 ? null : 20,
+  })
+  const people = [me, ...friends]
+  const id = path.split('/').pop()!
+  const target = people.find((u) => u.username === path.split('/')[2]?.replace(/^(@|%40)/, ''))
+  const body = async () => (await req.json().catch(() => ({}))) as Record<string, string>
+  const unavailable = () =>
+    Response.json({ message: 'Действие недоступно в демо' }, { status: 409 })
+
   const json = Response.json
   if (path === '/auth/refresh') return json({ token: 'local-demo' })
   if (path === '/auth/logout' || path === '/announcements/active')
     return new Response(null, { status: 204 })
+  if (path === '/users/me/password/code' && method === 'POST') {
+    state.codeActive = true
+    return new Response(null, { status: 204 })
+  }
+  if (path === '/users/me/password' && method === 'PUT') {
+    const { telegram_code, old_password } = await body()
+    if (old_password !== undefined) {
+      if (old_password !== 'Demo-1234')
+        return json({ code: 'WRONG_PASSWORD', message: 'Неверный текущий пароль' }, { status: 400 })
+      state.codeActive = false
+      return json({ message: 'Demo only' })
+    }
+    if (!state.codeActive || telegram_code !== '482601')
+      return json(
+        { code: 'INVALID_PASSWORD_CODE', message: 'В демо используй код из подсказки.' },
+        { status: 400 },
+      )
+    state.codeActive = false
+    return json({ message: 'Demo only' })
+  }
   if (path === '/daily-reward' && method === 'POST') {
-    const already_claimed = claimed
-    if (!claimed) me.balance += 10
-    claimed = true
+    const already_claimed = state.claimed
+    if (!state.claimed) me.balance += 10
+    state.claimed = true
     return json({ amount: 10, streak_days: 3, new_balance: me.balance, already_claimed })
+  }
+  if (target && id === 'note') {
+    if (method === 'DELETE') {
+      notes.delete(target.id)
+      return new Response(null, { status: 204 })
+    }
+    if (method === 'PUT') {
+      const content = (await body()).content
+      if (typeof content !== 'string' || !content.trim() || Array.from(content).length > 256)
+        return unavailable()
+      notes.set(target.id, content)
+    }
+    const content = notes.get(target.id)
+    return content
+      ? json({ content, target_id: target.id, updated_at: new Date().toISOString() })
+      : missing()
+  }
+  if (target && id === 'block' && target.id !== me.id) {
+    if (method === 'DELETE') blocked.delete(target.id)
+    else if (method === 'POST') blocked.add(target.id)
+    else return missing()
+    return json({})
+  }
+  if (path === '/hugs/slots/buy' && method === 'POST') {
+    if (state.slots >= 5 || me.balance < 20) return unavailable()
+    state.slots++
+    me.balance -= 20
+    return json({ slots: slots(), new_balance: me.balance })
+  }
+  if (path.startsWith('/hugs/') && id === 'cancel' && method === 'POST') {
+    outgoing.delete(path.split('/')[2]!)
+    return json({})
+  }
+  if (path.startsWith('/hugs/cooldown/')) {
+    const who = path.split('/')[3]!
+    if (!friends.some((f) => f.id === who)) return missing()
+    let base = state.baseSeconds.get(who) ?? 3600
+    if (id === 'upgrade' && method === 'POST') {
+      if (me.balance < 5 || base <= 300) return unavailable()
+      base = Math.max(300, base - 600)
+      state.baseSeconds.set(who, base)
+      me.balance -= 5
+    }
+    const reduction = intimacy(who).cooldown_reduction_pct
+    const remaining =
+      who === 'nana' ? Math.max(0, Math.ceil((state.cooldownUntil - Date.now()) / 1000)) : 0
+    return json({
+      giver_id: me.id,
+      receiver_id: who,
+      can_hug: !remaining && !blocked.has(who),
+      remaining_seconds: remaining,
+      cooldown_seconds: base,
+      effective_cooldown_seconds: Math.max(300, (base * (100 - reduction)) / 100),
+      intimacy_reduction_pct: reduction,
+    })
+  }
+  if (path === '/hugs/' + id && method === 'POST' && friends.some((f) => f.id === id)) {
+    if (
+      outgoing.size >= state.slots ||
+      blocked.has(id) ||
+      [...outgoing.values()].some((h) => h.receiver_id === id) ||
+      (id === 'nana' && Date.now() < state.cooldownUntil)
+    )
+      return unavailable()
+    const { hug_type, comment } = await body()
+    const hug = {
+      id: crypto.randomUUID(),
+      receiver_id: id,
+      receiver_username: id,
+      giver_id: me.id,
+      created_at: new Date().toISOString(),
+      hug_type: hug_type || 'standard',
+      comment,
+    }
+    outgoing.set(hug.id, hug)
+    return json(hug)
   }
   if (method !== 'GET') return missing()
   switch (path) {
@@ -81,34 +236,78 @@ function api(path: string, url: URL, method: string) {
       return json({ user_id: me.id, amount: me.balance })
     case '/daily-reward/status':
       return json({
-        can_claim: !claimed,
-        streak_days: claimed ? 3 : 2,
+        can_claim: !state.claimed,
+        streak_days: state.claimed ? 3 : 2,
         next_claim_at: new Date((Math.floor(Date.now() / 86400000) + 1) * 86400000).toISOString(),
       })
     case '/users/search': {
       const q = (url.searchParams.get('q') || '').toLowerCase().replace(/^@/, '')
       return json(
         friends.filter(
-          (user) => user.username.includes(q) || user.display_name.toLowerCase().includes(q),
+          (user) =>
+            !blocked.has(user.id) &&
+            (user.username.includes(q) || user.display_name.toLowerCase().includes(q)),
         ),
       )
     }
     case '/users/vips':
-    case '/users/me/blocked':
-    case '/intimacy/leaderboard':
+
     case '/intimacy/connections':
-    case '/streaks/top':
+
     case '/hugs/activity':
     case '/hugs/inbox':
       return json([])
+    case '/users/me/blocked':
+      return json(friends.filter((f) => blocked.has(f.id)))
+    case '/streaks/top':
+      return json(
+        friends
+          .filter((f, i) => i < 2 && !blocked.has(f.id))
+          .map((f) => ({
+            ...f,
+            user_id: f.id,
+            current_streak: f.id === 'tiver' ? 7 : 3,
+            best_streak: 12,
+            tier_level: 0,
+          })),
+      )
     case '/hugs/inbox/count':
       return json({ count: 0 })
     case '/hugs/outgoing':
-      return json({ hugs: [], slots: { used_slots: 0, total_slots: 2, next_slot_cost: 20 } })
+      return json({ hugs: [...outgoing.values()], slots: slots() })
     case '/hugs/history':
       return json(history)
     case '/hugs/feed':
       return json(history.slice(Number(url.searchParams.get('offset'))))
+    case '/intimacy/leaderboard':
+      return json(
+        [
+          [1, 2, 112],
+          [0, 1, 67],
+          [2, 4, 53],
+          [3, 5, 39],
+          [0, 2, 18],
+          [6, 1, 9],
+          [5, 4, 6],
+        ].map(([a, b, score]) => {
+          const left = people[a!]!,
+            right = people[b!]!
+          const tier = [5, 15, 30, 50, 80].filter((n) => score! >= n).length
+          return {
+            user_a_id: left.id,
+            user_b_id: right.id,
+            user_a_username: left.username,
+            user_b_username: right.username,
+            user_a_display_name: left.display_name,
+            user_b_display_name: right.display_name,
+            raw_score: score,
+            tier,
+            tier_name: ['Незнакомцы', 'Знакомые', 'Приятели', 'Друзья', 'Близкие', 'Родные души'][
+              tier
+            ],
+          }
+        }),
+      )
     case '/leaderboard':
       return json(
         people
@@ -116,28 +315,35 @@ function api(path: string, url: URL, method: string) {
           .sort((a, b) => b.total_hugs - a.total_hugs),
       )
   }
-  const id = path.split('/').pop()
   if (path.startsWith('/hugs/detail/')) {
     const hug = history.find((h) => h.id === id)
     return hug ? json(hug) : missing()
   }
-  if (path.startsWith('/hugs/cooldown/'))
+  if (path.startsWith('/intimacy/')) return json(intimacy(id))
+  if (path.startsWith('/streaks/')) {
+    const streak = id === 'tiver' ? 7 : id === 'nana' ? 3 : 0
+    const calendar = Array.from({ length: 90 }, (_, i) => ({
+      date: new Date(Date.now() - (89 - i) * 86400000).toISOString().slice(0, 10),
+      hug_count: i >= 90 - streak ? 2 : streak && i % 4 === 0 ? 1 : 0,
+      completed: i >= 90 - streak,
+    }))
     return json({
-      giver_id: me.id,
-      receiver_id: id,
-      can_hug: true,
-      remaining_seconds: 0,
-      cooldown_seconds: 3600,
-      effective_cooldown_seconds: 3600,
-      intimacy_reduction_pct: 0,
+      streak: {
+        current_streak: streak,
+        best_streak: streak ? 12 : 0,
+        tier_level: 0,
+        a_hugged_today: !!streak,
+        b_hugged_today: !!streak,
+      },
+      calendar,
     })
-  if (path.startsWith('/streaks/'))
-    return json({ streak: { current_streak: 0, best_streak: 3, tier_level: 0 }, calendar: [] })
-  const profile = path.match(/^\/users\/([^/]+)\/profile$/)
-  if (profile) {
-    const user = people.find((u) => u.username === profile[1].replace(/^(@|%40)/, ''))
-    return user ? json(user) : missing()
   }
+  if (target && id === 'profile')
+    return json({
+      ...target,
+      is_blocked: blocked.has(target.id),
+      intimacy: target.id === me.id ? null : intimacy(target.id),
+    })
   return missing()
 }
 
@@ -148,7 +354,23 @@ Bun.serve({
     const url = new URL(req.url)
     const path = url.pathname
     if (path === '/api/v1/ws' && server.upgrade(req)) return
-    if (path.startsWith('/api/')) return api(path.replace(/^\/api\/v[12]/, ''), url, req.method)
+    if (path.startsWith('/api/')) {
+      const key = req.headers.get('cookie')?.match(/(?:^|; *)prodhugs_demo=([a-f0-9-]+)/)?.[1]
+      const current = key && sessions.get(key)
+      const session = current || createSession()
+      const response = await api(path.replace(/^\/api\/v[12]/, ''), url, req, session)
+      if (!current) {
+        const token = crypto.randomUUID()
+        if (sessions.size >= 100) sessions.delete(sessions.keys().next().value!)
+        sessions.set(token, session)
+        response.headers.set(
+          'Set-Cookie',
+          'prodhugs_demo=' + token + '; Path=/api; HttpOnly; SameSite=Strict',
+        )
+      }
+      response.headers.set('Cache-Control', 'no-store')
+      return response
+    }
     // Only serve the built app, including direct SPA links such as /year/2026.
     const asset = /^\/(assets\/)?[\w.-]+\.[\w]+$/.test(path)
     const file = Bun.file(join(import.meta.dir, 'dist', asset ? path : 'index.html'))

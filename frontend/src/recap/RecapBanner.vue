@@ -23,10 +23,10 @@ function open(event: MouseEvent) {
     :to="demoId === 'main' ? '/year/2026' : { name: 'recap', query: { profile: demoId } }"
     @click="open($event)"
   >
-    <img :src="lotti" alt="" />
-    <strong>Твой год объятий <em>2026</em></strong>
-    <span>Смотреть итоги</span>
-    <ArrowRight :size="23" />
+    <strong>Твой год объятий</strong>
+    <b>2026</b>
+    <img :src="lotti" width="451" height="494" alt="" />
+    <span>Смотреть итоги <ArrowRight :size="19" /></span>
   </RouterLink>
   <div v-if="profiles.length" class="demo-picker">
     <label
@@ -41,10 +41,6 @@ function open(event: MouseEvent) {
   </div>
 </template>
 <style scoped>
-.recap em {
-  font-style: normal;
-  color: var(--acid);
-}
 .demo-picker,
 .demo-picker label {
   display: flex;
@@ -53,7 +49,7 @@ function open(event: MouseEvent) {
   flex-wrap: wrap;
 }
 .demo-picker {
-  margin-top: 10px;
+  grid-column: 1 / -1;
   font-size: 14px;
   color: #b8b8c2;
 }
@@ -65,83 +61,93 @@ function open(event: MouseEvent) {
   padding: 8px;
   cursor: pointer;
 }
+
 .recap {
-  display: flex;
-  align-items: center;
-  gap: clamp(10px, 1.5vw, 22px);
-  margin-top: clamp(16px, 2vw, 30px);
-  padding: 0 clamp(16px, 2vw, 30px);
+  position: relative;
+  isolation: isolate;
   overflow: hidden;
-  border: 1px solid #dcd3ff38;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
   border-radius: 20px;
-  background: radial-gradient(ellipse 180px 100px at 5% 90%, #dcd3ff45, transparent), #1c1c23;
+  container-type: inline-size;
+  background: var(--lilac);
+  color: #191623;
+  padding: clamp(20px, 2.4vw, 36px);
+  min-height: clamp(230px, 22vw, 325px);
   -webkit-tap-highlight-color: transparent;
 }
-.recap img {
-  width: clamp(64px, 9vw, 104px);
-  margin-block: 6px -6px;
-  transform: rotate(-10deg);
-  image-rendering: pixelated;
+strong {
+  font-size: clamp(15px, 5.1cqw, 30px);
+  font-weight: 680;
+  line-height: 1.15;
+  letter-spacing: -0.04em;
 }
-.recap strong {
-  font-size: clamp(18px, 2.2vw, 30px);
-  line-height: 1.05;
-  letter-spacing: -0.045em;
-  padding-block: 14px;
-  margin-right: auto;
+b {
+  font-size: 21cqw;
+  font-weight: 870;
+  line-height: 1.02;
+  letter-spacing: -0.07em;
+  margin-left: -0.04em;
+}
+img {
+  position: absolute;
+  width: 43%;
+  height: auto;
+  bottom: 0;
+  right: 1%;
+  image-rendering: pixelated;
+  transform: rotate(-9deg);
+  transform-origin: 50% 80%;
+  z-index: -1;
 }
 .recap span {
-  color: #dcd3ff;
-  font-weight: 600;
-}
-.recap svg {
-  color: var(--acid);
-  flex: none;
-}
-.recap:is(:hover, :focus-visible) {
-  border-color: var(--acid);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 640;
+  font-size: clamp(14px, 3.2cqw, 18px);
+  margin-top: 5cqw;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .recap {
-    transition:
-      border-color 280ms,
-      background-color 280ms;
-  }
   .recap img {
-    transform-origin: 50% 75%;
-    transition: transform 480ms cubic-bezier(0.22, 1.65, 0.35, 1);
+    transition: transform 420ms cubic-bezier(0.22, 1.3, 0.35, 1);
   }
-  .recap svg,
-  .recap span {
-    transition:
-      transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
-      color 250ms;
+  .recap svg {
+    transition: transform 240ms ease-out;
   }
-  .recap:is(:focus-visible, :active) img {
-    transform: translateY(-4px) rotate(6deg);
+  .recap:is(:hover, :focus-visible) img {
+    transform: translateY(-3%) rotate(2deg);
   }
-  @media (hover: hover) {
-    .recap:hover {
-      background-color: #24242e;
-    }
-    .recap:hover img {
-      transform: translate(4px, -4px) rotate(6deg);
-    }
-    .recap:hover svg {
-      transform: translateX(7px);
-    }
-    .recap:hover span {
-      color: white;
-      transform: translateX(3px);
-    }
+  .recap:is(:hover, :focus-visible) svg {
+    transform: translateX(5px);
+  }
+  .recap:active img {
+    transform: scale(0.96);
   }
 }
-@media (max-width: 630px) {
-  .recap span {
-    display: none;
+@media (max-width: 700px) {
+  .recap {
+    min-height: 0;
+    padding: 16px 20px;
+    border-radius: 16px;
   }
-  .recap em {
-    display: block;
+  .recap img {
+    width: 36%;
+    max-width: 154px;
+    right: 3%;
+    bottom: -5%;
+  }
+  strong {
+    font-size: clamp(16px, 5.4cqw, 21px);
+  }
+  b {
+    font-size: clamp(48px, 16cqw, 74px);
+  }
+  .recap span {
+    margin-top: 10px;
+    font-size: 14px;
   }
 }
 </style>
