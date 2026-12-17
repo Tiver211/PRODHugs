@@ -381,6 +381,17 @@ components:
         new_balance: { type: integer }
         already_claimed: { type: boolean }
 
+    HugState:
+      type: object
+      description: Hug availability and unlocks for the authenticated viewer and this user.
+      required: [remaining_seconds, can_hug, available_hug_types, bonus_coins]
+      properties:
+        remaining_seconds: { type: integer, minimum: 0 }
+        can_hug: { type: boolean }
+        available_hug_types:
+          type: array
+          items: { type: string }
+        bonus_coins: { type: integer }
     UserListItem:
       type: object
       required:
@@ -389,6 +400,8 @@ components:
         - role
         - is_telegram_linked
       properties:
+        hug_state:
+          $ref: '#/components/schemas/HugState'
         id: { type: string, format: uuid }
         username: { type: string }
         role: { type: string }

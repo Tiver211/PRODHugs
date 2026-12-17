@@ -77,7 +77,7 @@ func (s *service) AdminDeleteUser(ctx context.Context, id uuid.UUID) error {
 }
 
 func (s *service) ClearExpiredPromotions(ctx context.Context) (int64, error) {
-	vips, err := s.repo.ListVIPUsers(ctx)
+	vips, err := s.repo.ListVIPUsers(ctx, uuid.Nil)
 	if err != nil {
 		return 0, err
 	}

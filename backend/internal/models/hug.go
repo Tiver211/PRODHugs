@@ -130,3 +130,48 @@ func SlotCost(slotNumber int32) int32 {
 }
 
 const MaxHugSlots = 5
+
+// CooldownInfoResult bundles cooldown data with intimacy reduction info.
+type CooldownInfoResult struct {
+	Cooldown             *HugCooldown
+	RemainingSeconds     int32
+	CanHug               bool
+	DeclineRemaining     int32
+	EffectiveCooldown    int32
+	IntimacyReductionPct int
+}
+
+func (cooldown *HugCooldown) Availability(now time.Time, reductionPct int) *CooldownInfoResult {
+	// Compute effective cooldown with intimacy reduction (no floor — intimacy can push below 5 min)
+	effectiveCooldown := cooldown.CooldownSeconds
+	reduction := float64(effectiveCooldown) * float64(reductionPct) / 100.0
+	effectiveCooldown -= int32(reduction)
+	if effectiveCooldown < 0 {
+		effectiveCooldown = 0
+	}
+
+	elapsed := now.Sub(cooldown.LastHugAt)
+	remaining := time.Duration(effectiveCooldown)*time.Second - elapsed
+	if remaining < 0 {
+		remaining = 0
+	}
+	canHug := remaining <= 0
+
+	var declineRemaining int32
+	if cooldown.DeclineCooldownUntil != nil {
+		dr := cooldown.DeclineCooldownUntil.Sub(now)
+		if dr > 0 {
+			declineRemaining = int32(dr.Seconds())
+			canHug = false
+		}
+	}
+
+	return &CooldownInfoResult{
+		Cooldown:             cooldown,
+		RemainingSeconds:     int32(remaining.Seconds()),
+		CanHug:               canHug,
+		DeclineRemaining:     declineRemaining,
+		EffectiveCooldown:    effectiveCooldown,
+		IntimacyReductionPct: reductionPct,
+	}
+}

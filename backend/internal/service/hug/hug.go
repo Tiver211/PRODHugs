@@ -463,15 +463,7 @@ func (s *service) CancelHug(ctx context.Context, hugID, giverID uuid.UUID) error
 	return nil
 }
 
-// CooldownInfoResult bundles cooldown data with intimacy reduction info.
-type CooldownInfoResult struct {
-	Cooldown             *models.HugCooldown
-	RemainingSeconds     int32
-	CanHug               bool
-	DeclineRemaining     int32
-	EffectiveCooldown    int32
-	IntimacyReductionPct int
-}
+type CooldownInfoResult = models.CooldownInfoResult
 
 // GetCooldownInfo returns cooldown details for a pair of users, including intimacy reduction.
 func (s *service) GetCooldownInfo(ctx context.Context, userA, userB uuid.UUID) (*CooldownInfoResult, error) {
@@ -489,55 +481,9 @@ func (s *service) GetCooldownInfo(ctx context.Context, userA, userB uuid.UUID) (
 	}
 
 	if cooldown == nil {
-		baseCooldown := int32(defaultCooldownSeconds)
-		effectiveCooldown := baseCooldown - int32(float64(baseCooldown)*float64(reductionPct)/100.0)
-		if effectiveCooldown < 0 {
-			effectiveCooldown = 0
-		}
-		return &CooldownInfoResult{
-			Cooldown: &models.HugCooldown{
-				UserAID:         userA,
-				UserBID:         userB,
-				CooldownSeconds: baseCooldown,
-			},
-			CanHug:               true,
-			EffectiveCooldown:    effectiveCooldown,
-			IntimacyReductionPct: reductionPct,
-		}, nil
+		cooldown = &models.HugCooldown{UserAID: userA, UserBID: userB, CooldownSeconds: defaultCooldownSeconds}
 	}
-
-	// Compute effective cooldown with intimacy reduction (no floor — intimacy can push below 5 min)
-	effectiveCooldown := cooldown.CooldownSeconds
-	reduction := float64(effectiveCooldown) * float64(reductionPct) / 100.0
-	effectiveCooldown -= int32(reduction)
-	if effectiveCooldown < 0 {
-		effectiveCooldown = 0
-	}
-
-	elapsed := time.Since(cooldown.LastHugAt)
-	remaining := time.Duration(effectiveCooldown)*time.Second - elapsed
-	if remaining < 0 {
-		remaining = 0
-	}
-	canHug := remaining <= 0
-
-	var declineRemaining int32
-	if cooldown.DeclineCooldownUntil != nil {
-		dr := time.Until(*cooldown.DeclineCooldownUntil)
-		if dr > 0 {
-			declineRemaining = int32(dr.Seconds())
-			canHug = false
-		}
-	}
-
-	return &CooldownInfoResult{
-		Cooldown:             cooldown,
-		RemainingSeconds:     int32(remaining.Seconds()),
-		CanHug:               canHug,
-		DeclineRemaining:     declineRemaining,
-		EffectiveCooldown:    effectiveCooldown,
-		IntimacyReductionPct: reductionPct,
-	}, nil
+	return cooldown.Availability(time.Now(), reductionPct), nil
 }
 
 // UpgradeCooldown allows either user in a pair to pay to reduce the shared cooldown.

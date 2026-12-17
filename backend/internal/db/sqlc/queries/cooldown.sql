@@ -29,3 +29,12 @@ INSERT INTO hug_cooldowns (user_a_id, user_b_id, decline_cooldown_until, cooldow
 VALUES (LEAST($1::UUID, $2::UUID), GREATEST($1::UUID, $2::UUID), $3, 3600, '2000-01-01'::timestamptz)
 ON CONFLICT (user_a_id, user_b_id)
 DO UPDATE SET decline_cooldown_until = $3;
+
+-- name: ListHugStates :many
+SELECT p.id::uuid AS id, c.last_hug_at, c.cooldown_seconds, c.decline_cooldown_until,
+       COALESCE(i.raw_score, 0)::int AS raw_score
+FROM (SELECT unnest(@user_ids::uuid[]) AS id) p
+LEFT JOIN hug_cooldowns c ON c.user_a_id = LEAST(@viewer_id::uuid, p.id)
+                         AND c.user_b_id = GREATEST(@viewer_id::uuid, p.id)
+LEFT JOIN pair_intimacy i ON i.user_a_id = LEAST(@viewer_id::uuid, p.id)
+                         AND i.user_b_id = GREATEST(@viewer_id::uuid, p.id);

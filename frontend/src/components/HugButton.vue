@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { Heart, Clock, Loader2, Hourglass, ChevronDown, MessageSquare } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import { useAuthStore } from '@/stores/auth'
-import { useHugsStore, type CooldownInfo, type IntimacyInfo, type HugType } from '@/stores/hugs'
+import { useHugsStore, type HugSnapshot, type IntimacyInfo, type HugType } from '@/stores/hugs'
 import { suggestVerb, hugTypeLabel, plural } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -23,10 +23,12 @@ import {
 } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
 import SudokuModal from '@/components/SudokuModal.vue'
+import { useTicker } from '@/composables/useTicker'
 import CasinoModal from '@/components/CasinoModal.vue'
 
 const props = defineProps<{
   userId: string
+  hugState?: HugSnapshot
   username: string
   size?: 'default' | 'sm' | 'lg'
   tone?: 'quiet' | 'lilac'
@@ -40,13 +42,9 @@ const emit = defineEmits<{
 const auth = useAuthStore()
 const hugsStore = useHugsStore()
 const loading = ref(false)
-const cooldown = ref<CooldownInfo | null>(null)
-const remaining = ref(0)
-const captchaRemaining = ref(0)
-
-const intimacy = ref<IntimacyInfo | null>(null)
-let timer: ReturnType<typeof setInterval> | null = null
-let disposed = false
+const { now } = useTicker()
+const availableAt = ref(0)
+const intimacy = ref<Pick<IntimacyInfo, 'available_hug_types' | 'bonus_coins'> | null>(null)
 
 // Comment dialog state
 const showCommentDialog = ref(false)
@@ -59,7 +57,11 @@ const showSudokuModal = ref(false)
 const showCasinoModal = ref(false)
 const cachedComment = ref<string | undefined>(undefined)
 
-const totalRemaining = computed(() => Math.max(remaining.value, captchaRemaining.value))
+const totalRemaining = computed(() => {
+  const captchaEnd = Date.parse(auth.user?.captcha_cooldown_until ?? '') || 0
+  const end = Math.max(availableAt.value, captchaEnd)
+  return end ? Math.max(0, Math.ceil((end - Math.max(now.value, Date.now())) / 1000)) : 0
+})
 
 const availableHugTypes = computed<HugType[]>(() => {
   if (!intimacy.value) return ['standard']
@@ -107,46 +109,40 @@ const buttonVariant = computed(() => {
   return 'yellow'
 })
 
-async function loadCooldown() {
-  try {
-    cooldown.value = await hugsStore.getCooldown(props.userId)
-    if (disposed) return
-    remaining.value = cooldown.value.remaining_seconds
-    updateCaptchaRemaining()
-    if (totalRemaining.value > 0) startTimer()
-  } catch {
-    // Ignore
-  }
-  try {
-    intimacy.value = await hugsStore.getPairIntimacy(props.userId)
-  } catch {
-    // Ignore — defaults to standard only
-  }
-}
-
-function updateCaptchaRemaining() {
-  if (!auth.user?.captcha_cooldown_until) {
-    captchaRemaining.value = 0
-    return
-  }
-  const end = new Date(auth.user.captcha_cooldown_until).getTime()
-  const now = Date.now()
-  captchaRemaining.value = Math.max(0, Math.floor((end - now) / 1000))
-}
-
-function startTimer() {
-  if (timer) clearInterval(timer)
-  timer = setInterval(() => {
-    if (remaining.value > 0) remaining.value--
-    updateCaptchaRemaining()
-
-    if (remaining.value <= 0 && captchaRemaining.value <= 0) {
-      remaining.value = 0
-      captchaRemaining.value = 0
-      if (timer) clearInterval(timer)
+// A newer realtime event invalidates even a list response still in flight.
+watch(
+  [() => props.userId, () => props.hugState, () => hugsStore.cooldownRefreshes[props.userId]],
+  ([id, snapshot, refreshed], previous, onCleanup) => {
+    if (snapshot && (!refreshed || snapshot.requestedAt > refreshed)) {
+      availableAt.value = snapshot.availableAt
+      intimacy.value = snapshot
+      return
     }
-  }, 1000)
-}
+
+    // Profile, legacy API response, or a single pair changed after loading.
+    if (previous[0] !== id) {
+      availableAt.value = 0
+      intimacy.value = null
+    }
+    let current = true
+    onCleanup(() => {
+      current = false
+    })
+    void hugsStore
+      .getCooldown(id)
+      .then((cd) => {
+        if (current) availableAt.value = Date.now() + cd.remaining_seconds * 1000
+      })
+      .catch(() => {})
+    void hugsStore
+      .getPairIntimacy(id)
+      .then((info) => {
+        if (current) intimacy.value = info
+      })
+      .catch(() => {})
+  },
+  { immediate: true },
+)
 
 let suggesting = false
 
@@ -208,8 +204,6 @@ function handleCaptchaSuccess(token: string) {
 async function handleCaptchaFailed() {
   // Cooldown is set by backend, we should refresh auth user
   await auth.fetchMe()
-  updateCaptchaRemaining()
-  startTimer()
 }
 
 function formatTime(seconds: number): string {
@@ -217,31 +211,6 @@ function formatTime(seconds: number): string {
   const s = seconds % 60
   return `${m}:${s.toString().padStart(2, '0')}`
 }
-
-watch(
-  () => auth.user?.captcha_cooldown_until,
-  () => {
-    updateCaptchaRemaining()
-    if (captchaRemaining.value > 0) {
-      startTimer()
-    }
-  },
-)
-
-onMounted(loadCooldown)
-onUnmounted(() => {
-  disposed = true
-  if (timer) clearInterval(timer)
-})
-
-watch(
-  () => hugsStore.cooldownRefreshes[props.userId],
-  (newVal, oldVal) => {
-    if (newVal && newVal !== oldVal) {
-      loadCooldown()
-    }
-  },
-)
 </script>
 
 <template>

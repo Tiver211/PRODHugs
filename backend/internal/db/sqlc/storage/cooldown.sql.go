@@ -37,6 +37,55 @@ func (q *Queries) GetCooldown(ctx context.Context, arg GetCooldownParams) (HugCo
 	return i, err
 }
 
+const listHugStates = `-- name: ListHugStates :many
+SELECT p.id::uuid AS id, c.last_hug_at, c.cooldown_seconds, c.decline_cooldown_until,
+       COALESCE(i.raw_score, 0)::int AS raw_score
+FROM (SELECT unnest($1::uuid[]) AS id) p
+LEFT JOIN hug_cooldowns c ON c.user_a_id = LEAST($2::uuid, p.id)
+                         AND c.user_b_id = GREATEST($2::uuid, p.id)
+LEFT JOIN pair_intimacy i ON i.user_a_id = LEAST($2::uuid, p.id)
+                         AND i.user_b_id = GREATEST($2::uuid, p.id)
+`
+
+type ListHugStatesParams struct {
+	UserIds  []uuid.UUID
+	ViewerID uuid.UUID
+}
+
+type ListHugStatesRow struct {
+	ID                   uuid.UUID
+	LastHugAt            pgtype.Timestamptz
+	CooldownSeconds      pgtype.Int4
+	DeclineCooldownUntil pgtype.Timestamptz
+	RawScore             int32
+}
+
+func (q *Queries) ListHugStates(ctx context.Context, arg ListHugStatesParams) ([]ListHugStatesRow, error) {
+	rows, err := q.db.Query(ctx, listHugStates, arg.UserIds, arg.ViewerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListHugStatesRow
+	for rows.Next() {
+		var i ListHugStatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.LastHugAt,
+			&i.CooldownSeconds,
+			&i.DeclineCooldownUntil,
+			&i.RawScore,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reduceCooldown = `-- name: ReduceCooldown :one
 UPDATE hug_cooldowns
 SET cooldown_seconds = GREATEST(cooldown_seconds - $3::INTEGER, 300)

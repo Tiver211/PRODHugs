@@ -299,6 +299,7 @@ func (h *HugHandler) SearchUsers(ctx context.Context, req v1.SearchUsersRequestO
 		}
 
 		item := v1.UserListItem{
+			HugState:            (*v1.HugState)(u.HugState),
 			Id:                  u.ID,
 			Username:            u.Username,
 			Role:                u.Role,

@@ -127,6 +127,8 @@ function intimacy(id: string) {
 const missing = () => Response.json({ message: 'Нет данных в демоверсии' }, { status: 404 })
 async function api(path: string, url: URL, req: Request, state: ReturnType<typeof createSession>) {
   const { me, notes, blocked, outgoing, history, inbox } = state
+  const remainingFor = (who: string) =>
+    who === 'nana' ? Math.max(0, Math.ceil((state.cooldownUntil - Date.now()) / 1000)) : 0
   const method = req.method
   const slots = () => ({
     used_slots: outgoing.size,
@@ -281,8 +283,7 @@ async function api(path: string, url: URL, req: Request, state: ReturnType<typeo
       me.balance -= 5
     }
     const reduction = intimacy(who).cooldown_reduction_pct
-    const remaining =
-      who === 'nana' ? Math.max(0, Math.ceil((state.cooldownUntil - Date.now()) / 1000)) : 0
+    const remaining = remainingFor(who)
     return json({
       giver_id: me.id,
       receiver_id: who,
@@ -330,11 +331,25 @@ async function api(path: string, url: URL, req: Request, state: ReturnType<typeo
     case '/users/search': {
       const q = (url.searchParams.get('q') || '').toLowerCase().replace(/^@/, '')
       return json(
-        friends.filter(
-          (user) =>
-            !blocked.has(user.id) &&
-            (user.username.includes(q) || user.display_name.toLowerCase().includes(q)),
-        ),
+        friends
+          .filter(
+            (user) =>
+              !blocked.has(user.id) &&
+              (user.username.includes(q) || user.display_name.toLowerCase().includes(q)),
+          )
+          .map((user) => {
+            const { available_hug_types, bonus_coins } = intimacy(user.id)
+            const remaining_seconds = remainingFor(user.id)
+            return {
+              ...user,
+              hug_state: {
+                available_hug_types,
+                bonus_coins,
+                remaining_seconds,
+                can_hug: !remaining_seconds,
+              },
+            }
+          }),
       )
     }
     case '/users/vips':

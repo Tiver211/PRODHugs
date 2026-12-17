@@ -7,7 +7,9 @@ import (
 	"go-service-template/internal/db/sqlc/storage"
 	"go-service-template/internal/models"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go-service-template/internal/repository"
 )
 
 type repo struct {
@@ -497,8 +499,9 @@ func toModelUserListItemFromVIP(row storage.ListVIPUsersRow) *models.User {
 	}
 }
 
-func (r *repo) ListVIPUsers(ctx context.Context) ([]*models.User, error) {
-	rows, err := r.q.ListVIPUsers(ctx)
+func (r *repo) ListVIPUsers(ctx context.Context, viewerID uuid.UUID) ([]*models.User, error) {
+	q := repository.Queries(ctx, r.q)
+	rows, err := q.ListVIPUsers(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -507,5 +510,5 @@ func (r *repo) ListVIPUsers(ctx context.Context) ([]*models.User, error) {
 	for i, row := range rows {
 		result[i] = toModelUserListItemFromVIP(row)
 	}
-	return result, nil
+	return repository.WithHugStates(ctx, q, viewerID, result)
 }

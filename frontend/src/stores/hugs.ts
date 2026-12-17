@@ -215,9 +215,33 @@ export interface StreakCalendarDay {
   completed: boolean
 }
 
+type ListHugState = Pick<IntimacyInfo, 'available_hug_types' | 'bonus_coins'> &
+  Pick<CooldownInfo, 'can_hug' | 'remaining_seconds'>
+
+export interface HugSnapshot extends ListHugState {
+  availableAt: number
+  requestedAt: number
+}
+
+function prepareUsers(
+  rows: (SearchUser & { hug_state?: ListHugState })[],
+  requestedAt: number,
+): SearchUser[] {
+  const now = Date.now()
+  return rows.map(({ hug_state, ...user }) => ({
+    ...user,
+    hugState: hug_state && {
+      ...hug_state,
+      requestedAt,
+      availableAt: hug_state.can_hug ? 0 : now + Math.max(1, hug_state.remaining_seconds) * 1000,
+    },
+  }))
+}
+
 // SearchUser mirrors the v1 UserListItem schema (and the equivalent v2 one).
 // Used both for the user-search results and the VIP slot list.
 export interface SearchUser {
+  hugState?: HugSnapshot
   id: string
   username: string
   role: string
@@ -279,7 +303,12 @@ export const useHugsStore = defineStore('hugs', () => {
     return res.data
   }
 
-  async function suggestHug(userId: string, hugType?: string, comment?: string, captchaToken?: string) {
+  async function suggestHug(
+    userId: string,
+    hugType?: string,
+    comment?: string,
+    captchaToken?: string,
+  ) {
     const res = await hugsApi.suggest(userId, hugType, comment, captchaToken)
     // The suggest endpoint returns receiver_username/receiver_gender directly.
     outgoingHugs.value.unshift({
@@ -427,13 +456,15 @@ export const useHugsStore = defineStore('hugs', () => {
 
   async function searchUsers(q = '', limit = 20, offset = 0) {
     // v2 understands the "@username" prefix; v1 stays as legacy.
+    const requestedAt = Date.now()
     const res = await usersApiV2.search(q, limit, offset)
-    return res.data || []
+    return prepareUsers(res.data || [], requestedAt)
   }
 
   async function fetchVIPs() {
+    const requestedAt = Date.now()
     const res = await usersApi.getVIPs()
-    vips.value = res.data || []
+    vips.value = prepareUsers(res.data || [], requestedAt)
     return vips.value
   }
 
