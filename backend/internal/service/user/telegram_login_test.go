@@ -51,4 +51,5 @@ func TestTelegramRegistration(t *testing.T) {
 	if again.ID != u.ID {
 		t.Fatal("Telegram login created a duplicate account")
 	}
+	checkPasswordCodes(t, db, svc, u)
 }

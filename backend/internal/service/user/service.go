@@ -10,6 +10,9 @@ import (
 )
 
 type repo interface {
+	IssuePasswordCode(context.Context, uuid.UUID, []byte) (bool, error)
+	AttemptPasswordCode(context.Context, uuid.UUID, []byte) (bool, error)
+	ReplacePasswordByTelegram(context.Context, uuid.UUID, int64, string, string) (bool, error)
 	Create(ctx context.Context, input *models.CreateUser) (*models.User, error)
 	GetByUsername(ctx context.Context, username string) (*models.User, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*models.User, error)
@@ -92,6 +95,8 @@ type announcementRepo interface {
 type PromotionUpdatedCallback func()
 
 type service struct {
+	codeMessenger     codeMessenger
+	codeKey           []byte
 	repo              repo
 	balanceRepo       balanceRepo
 	refreshTokenRepo  refreshTokenRepo

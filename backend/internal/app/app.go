@@ -159,6 +159,7 @@ func New(ctx context.Context, cfg *config.Config, l *slog.Logger) (*App, error) 
 
 	// Telegram: client, bot, notifier, link store & login store
 	tgClient := telegram.New(a.cfg.Telegram.BotToken)
+	userService.SetPasswordMessenger(tgClient, a.cfg.JWT.Secret)
 	tgLinkStore := telegram.NewLinkStore(a.valkey)
 	tgLoginStore := telegram.NewLoginStore(a.valkey)
 	tgBot := telegram.NewBot(tgClient, tgLinkStore, userRepo, hugService, a.l, a.valkey)

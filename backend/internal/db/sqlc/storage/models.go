@@ -82,6 +82,13 @@ type PairStreak struct {
 	TodayDate      pgtype.Date
 }
 
+type PasswordCode struct {
+	UserID       uuid.UUID
+	Digest       []byte
+	IssuedAt     pgtype.Timestamptz
+	AttemptsLeft int32
+}
+
 type RefreshToken struct {
 	Jti       string
 	UserID    uuid.UUID

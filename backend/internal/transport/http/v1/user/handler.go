@@ -13,6 +13,8 @@ import (
 )
 
 type service interface {
+	RequestPasswordCode(context.Context, uuid.UUID) error
+	ChangePasswordWithCode(context.Context, uuid.UUID, string, string) error
 	Login(ctx context.Context, username string, password string) (*models.User, string, string, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*models.User, error)
 	GetByUsername(ctx context.Context, username string) (*models.User, error)
