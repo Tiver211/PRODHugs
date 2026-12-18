@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
-import { ChevronRight, Search, Loader2, Star, Zap, Send } from 'lucide-vue-next'
+import { ChevronRight, Search, Loader2, Star, Send } from 'lucide-vue-next'
 import { useHugsStore, type SearchUser } from '@/stores/hugs'
 import { useOnlineStore } from '@/stores/online'
 import { useAuthStore } from '@/stores/auth'
@@ -21,7 +21,6 @@ const auth = useAuthStore()
 const ws = useWebSocket()
 const { now } = useTicker()
 const query = ref('')
-const sortBySpeed = ref(false)
 const users = ref<SearchUser[]>([])
 const loading = ref(false)
 const loadingVips = ref(false)
@@ -48,31 +47,6 @@ const mainListUsers = computed(() => {
   )
 
   const list = users.value.filter((u) => !sponsoredIds.has(u.id.toLowerCase()))
-
-  if (sortBySpeed.value) {
-    return [...list].sort((a, b) => {
-      // 1. VIPs always first
-      const aPromoted = a.promoted_until && new Date(a.promoted_until) > new Date() ? 0 : 1
-      const bPromoted = b.promoted_until && new Date(b.promoted_until) > new Date() ? 0 : 1
-      if (aPromoted !== bPromoted) return aPromoted - bPromoted
-
-      // 2. Sort by response speed (fastest first)
-      // Treat null/undefined/negative as very slow (Infinity)
-      const aSpeed =
-        a.avg_response_time != null && a.avg_response_time >= 0 ? a.avg_response_time : Infinity
-      const bSpeed =
-        b.avg_response_time != null && b.avg_response_time >= 0 ? b.avg_response_time : Infinity
-
-      if (aSpeed !== bSpeed) return aSpeed - bSpeed
-
-      // 3. Activity status
-      const aActive = a.is_recently_active ? 0 : 1
-      const bActive = b.is_recently_active ? 0 : 1
-      if (aActive !== bActive) return aActive - bActive
-
-      return 0
-    })
-  }
 
   return list.sort((a, b) => {
     // 1. Other VIPs (if > 3)
@@ -287,22 +261,6 @@ onUnmounted(() => {
           maxlength="64"
         />
       </div>
-      <Button
-        variant="outline"
-        size="sm"
-        class="h-13 shrink-0 gap-2 rounded-2xl px-4"
-        aria-label="Быстрые ответы"
-        :aria-pressed="sortBySpeed"
-        :class="
-          sortBySpeed
-            ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/50 hover:bg-emerald-500/20'
-            : ''
-        "
-        @click="sortBySpeed = !sortBySpeed"
-      >
-        <Zap class="size-3.5" :class="sortBySpeed ? 'fill-emerald-500' : ''" />
-        <span class="hidden sm:inline">{{ sortBySpeed ? 'По скорости' : 'Самые быстрые' }}</span>
-      </Button>
     </div>
 
     <button class="outbox" aria-haspopup="dialog" @click="hugsStore.outgoingOpen = true">
