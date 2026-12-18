@@ -55,19 +55,16 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function loginWithTelegramMiniApp(initData: string) {
-    // Telegram is the identity source inside a Mini App. Always exchange its
-    // signed payload, even when this WebView has a stale JWT in localStorage.
     if (!initData) return false
 
     try {
       const res = await authApi.loginTelegramMiniApp(initData)
-      token.value = res.data.token
+      if (!res.data.token || !res.data.user?.id) return false
       user.value = res.data.user
       setAccessToken(res.data.token)
       localStorage.setItem('user', JSON.stringify(res.data.user))
       return true
     } catch {
-      // Fall back to the regular login screen when Telegram rejects the payload.
       return false
     }
   }

@@ -31,6 +31,7 @@ declare global {
   }
 
   interface Window {
+    TelegramWebviewProxy?: { postEvent: (type: string, data: string) => void }
     Telegram?: { WebApp?: TelegramWebApp }
   }
 }

@@ -63,6 +63,7 @@ const AUTH_PATHS = [
   '/auth/logout',
   '/auth/telegram/init',
   '/auth/telegram/poll',
+  '/auth/telegram/miniapp',
 ]
 
 function isAuthRequest(config: InternalAxiosRequestConfig | undefined): boolean {
@@ -152,7 +153,7 @@ export const authApi = {
       { signal, timeout: 10000 },
     ),
   loginTelegramMiniApp: (initData: string) =>
-    api.post<{ token: string; user: User }>('/auth/telegram/miniapp', { init_data: initData }),
+    api.post<{ token: string; user: User }>('/auth/telegram/miniapp', { init_data: initData }, { timeout: 10000 }),
 }
 
 // Hugs

@@ -126,6 +126,7 @@ func isAuthRateLimitedPath(path string) bool {
 	switch path {
 	case "/api/v1/auth/login",
 		"/api/v1/auth/telegram/init",
+		"/api/v1/auth/telegram/miniapp",
 		"/api/v1/auth/telegram/poll",
 		"/api/v1/auth/refresh",
 		"/api/v1/auth/check-username":
