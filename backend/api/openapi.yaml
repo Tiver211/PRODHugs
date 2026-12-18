@@ -1126,6 +1126,44 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /auth/telegram/miniapp:
+    post:
+      summary: Authenticate a Telegram Mini App session
+      operationId: telegramMiniAppLogin
+      description: >
+        Verifies the signed initData supplied by Telegram Web Apps and returns
+        the regular PRODHugs authentication response. The init data is accepted
+        only for a short period after Telegram issued it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - init_data
+              properties:
+                init_data:
+                  type: string
+                  minLength: 1
+              additionalProperties: false
+      responses:
+        '200':
+          description: Login successful
+          headers:
+            Set-Cookie:
+              description: Refresh token cookie
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /users/me:
     get:
       summary: Get current user info
