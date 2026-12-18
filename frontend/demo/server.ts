@@ -1,6 +1,7 @@
 // Local demo only. Place the recap-demo build in dist/ beside this file.
 // No upstream API or credentials. Demo state is reset on restart.
 import { join } from 'node:path'
+import { demoPeople } from './people'
 
 const viewer = {
   id: 'mishanya',
@@ -24,6 +25,18 @@ const friends = [
   ['asya', 'Ася', 'female'],
   ['mira', 'Мира', 'female'],
   ['longname', 'Александра с очень длинным именем', 'female'],
+  ['coffee', 'Кофя', 'female'],
+  ['mike', 'Миша Волков', 'male'],
+  ['artist', 'Василий Соколов', 'male'],
+  ['cup', 'Кофья', 'female'],
+  ['mirabel', 'Мирослава', 'female'],
+  ['dad', 'папа', 'male'],
+  ['misha', 'Миша', 'male'],
+  ['kometa', 'Комета', 'female'],
+  ['kira', 'Кира', 'female'],
+  ['dima', 'Дмитрий', 'male'],
+  ['mint', 'Мила', 'female'],
+  ['konstantin', 'Костя', 'male'],
 ].map(([username, display_name, gender], i) => ({
   id: username,
   username,
@@ -31,9 +44,9 @@ const friends = [
   gender,
   role: 'user',
   captcha_type: 'none',
-  total_hugs: 540 - i * 76,
-  hugs_given: 260 - i * 36,
-  hugs_received: 280 - i * 40,
+  total_hugs: 540 - Math.min(i, 5) * 76 - Math.max(0, i - 5) * 10,
+  hugs_given: 260 - Math.min(i, 5) * 36 - Math.max(0, i - 5) * 5,
+  hugs_received: 280 - Math.min(i, 5) * 40 - Math.max(0, i - 5) * 5,
   rank: i === 0 ? 'Легенда' : 'Мастер обнимашек',
   avg_response_time: [180, null, 720, 42, null, 123][i],
   mutual_total: i === 0 ? 86 : i === 4 ? 0 : 18,
@@ -329,14 +342,15 @@ async function api(path: string, url: URL, req: Request, state: ReturnType<typeo
         next_claim_at: new Date((Math.floor(Date.now() / 86400000) + 1) * 86400000).toISOString(),
       })
     case '/users/search': {
-      const q = (url.searchParams.get('q') || '').toLowerCase().replace(/^@/, '')
+      const q = (url.searchParams.get('q') || '').trim()
+      const offset = Number(url.searchParams.get('offset')) || 0
+      const limit = Number(url.searchParams.get('limit')) || 30
       return json(
-        friends
-          .filter(
-            (user) =>
-              !blocked.has(user.id) &&
-              (user.username.includes(q) || user.display_name.toLowerCase().includes(q)),
-          )
+        demoPeople(
+          people.filter((user) => !blocked.has(user.id)),
+          q,
+        )
+          .slice(offset, offset + limit)
           .map((user) => {
             const { available_hug_types, bonus_coins } = intimacy(user.id)
             const remaining_seconds = remainingFor(user.id)
