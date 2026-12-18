@@ -10,15 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import HugDetailModal from '@/components/HugDetailModal.vue'
 import StreakBadge from '@/components/StreakBadge.vue'
-import { VisArea, VisAxis, VisXYContainer } from '@unovis/vue'
-import type { ChartConfig } from '@/components/ui/chart'
-import {
-  ChartContainer,
-  ChartCrosshair,
-  ChartTooltip,
-  ChartTooltipContent,
-  componentToString,
-} from '@/components/ui/chart'
+import HugActivity from '@/components/HugActivity.vue'
 
 const PAGE_SIZE = 50
 
@@ -61,15 +53,6 @@ const pendingCount = computed(() => pendingItems.value.length)
 /** Chart data */
 const activity = ref<HugActivityItem[]>([])
 const chartLoading = ref(true)
-
-const chartConfig = {
-  count: {
-    label: 'Обнимашки',
-    color: '#e0ff37',
-  },
-} satisfies ChartConfig
-
-const totalHugs24h = computed(() => activity.value.reduce((sum, d) => sum + d.count, 0))
 
 const SCROLL_THRESHOLD = 80
 
@@ -230,65 +213,8 @@ onUnmounted(() => {
       </Badge>
     </div>
 
-    <!-- Activity chart — last 24 hours -->
-    <div class="surface p-4 sm:p-6">
-      <div class="mb-3 flex items-center justify-between gap-2">
-        <h2 class="text-base font-medium">Активность за 24 часа</h2>
-        <div v-if="!chartLoading && activity.length > 0" class="shrink-0 text-right">
-          <p class="text-3xl text-primary font-bold tabular-nums">{{ totalHugs24h }}</p>
-          <p class="text-xs text-muted-foreground">всего</p>
-        </div>
-      </div>
-
-      <Skeleton v-if="chartLoading" class="h-[140px] w-full sm:h-[180px]" />
-      <div
-        v-else-if="activity.length === 0"
-        class="text-sm text-muted-foreground"
-      >
-        За этот период данных пока нет.
-      </div>
-      <ChartContainer v-else :config="chartConfig" class="h-[140px] w-full sm:h-[180px]">
-        <VisXYContainer :data="activity" :padding="{ top: 8 }">
-          <VisArea
-            :x="(_d: HugActivityItem, i: number) => i"
-            :y="(d: HugActivityItem) => d.count"
-            :color="chartConfig.count.color"
-            :opacity="0.15"
-            curve-type="monotoneX"
-          />
-          <VisAxis
-            type="x"
-            :x="(_d: HugActivityItem, i: number) => i"
-            :tick-line="false"
-            :domain-line="false"
-            :grid-line="false"
-            :num-ticks="5"
-            :tick-format="
-              (i: number) => {
-                const item = activity[Math.round(i)]
-                if (!item) return ''
-                return new Date(item.timestamp).toLocaleTimeString('ru-RU', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })
-              }
-            "
-          />
-          <VisAxis
-            type="y"
-            :tick-line="false"
-            :domain-line="false"
-            :grid-line="true"
-            :num-ticks="3"
-          />
-          <ChartTooltip />
-          <ChartCrosshair
-            :template="componentToString(chartConfig, ChartTooltipContent)"
-            :color="chartConfig.count.color"
-          />
-        </VisXYContainer>
-      </ChartContainer>
-    </div>
+    <Skeleton v-if="chartLoading" class="h-64 w-full rounded-2xl" />
+    <HugActivity v-else :activity="activity" />
 
     <div v-if="initialLoading" class="space-y-3">
       <Skeleton v-for="i in 8" :key="i" class="h-12 w-full" />

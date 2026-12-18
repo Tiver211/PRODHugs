@@ -355,9 +355,19 @@ async function api(path: string, url: URL, req: Request, state: ReturnType<typeo
     case '/users/vips':
 
     case '/intimacy/connections':
-
-    case '/hugs/activity':
       return json([])
+    case '/hugs/activity': {
+      const hour = new Date()
+      hour.setMinutes(0, 0, 0)
+      return json(
+        [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 7, 0, 0, 0, 2, 0, 4, 5].map(
+          (count, i) => ({
+            timestamp: new Date(hour.getTime() - (23 - i) * 3600000).toISOString(),
+            count,
+          }),
+        ),
+      )
+    }
     case '/hugs/inbox':
       return json(inbox)
     case '/users/me/blocked':
