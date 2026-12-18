@@ -94,7 +94,15 @@ func (h *Hub) run(ctx context.Context, sub *redis.PubSub) {
 
 func (h *Hub) update(ctx context.Context, key string, notify bool) {
 	h.mu.RLock()
-	ids := h.localIDs()
+	// Keep the existing snapshot format. Include one entry per connection
+	// for observation, then deduplicate before sending presence to clients.
+	ids := make([]string, 0, len(h.clients))
+	for id, tabs := range h.userIndex {
+		key := id.String()
+		for range tabs {
+			ids = append(ids, key)
+		}
+	}
 	h.mu.RUnlock()
 	data, _ := json.Marshal(ids)
 	_, err := h.db.TxPipelined(ctx, func(p redis.Pipeliner) error {
@@ -123,6 +131,7 @@ func (h *Hub) refresh(ctx context.Context) {
 		}
 	}
 	slices.Sort(ids)
+	metrics.SetAboveWS(overLimit(ids, h.ObservationLimit))
 	ids = slices.Compact(ids)
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -131,6 +140,23 @@ func (h *Hub) refresh(ctx context.Context) {
 	}
 	h.online = ids
 	h.broadcastPresence()
+}
+
+func overLimit(sortedIDs []string, limit int) int {
+	if limit <= 0 {
+		return 0
+	}
+	count, run := 0, 0
+	for i, id := range sortedIDs {
+		if i == 0 || sortedIDs[i-1] != id {
+			run = 0
+		}
+		run++
+		if run == limit+1 {
+			count++
+		}
+	}
+	return count
 }
 
 func (h *Hub) emit(target *uuid.UUID, typ string, data any) {
@@ -172,6 +198,7 @@ func (cl *client) enqueue(payload []byte) {
 // Called with the hub locked, including when a second tab joins without
 // changing the global number of users.
 func (h *Hub) presenceChanged(joined *client) {
+	metrics.SetConnections(len(h.clients))
 	if h.db == nil {
 		h.online = h.localIDs()
 		h.broadcastPresence()
