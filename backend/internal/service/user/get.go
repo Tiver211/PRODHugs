@@ -16,7 +16,7 @@ func (s *service) Login(ctx context.Context, username string, password string) (
 		return nil, "", "", err
 	}
 
-	ok, err := crypto.ComparePasswordAndHash(password, u.HashedPassword)
+	ok, err := crypto.ComparePasswordAndHash(ctx, password, u.HashedPassword)
 	if err != nil {
 		return nil, "", "", err
 	}

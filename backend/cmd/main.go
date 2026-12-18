@@ -4,6 +4,7 @@ import (
 	"context"
 	"go-service-template/internal/app"
 	"go-service-template/internal/config"
+	"go-service-template/pkg/crypto"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -18,6 +19,10 @@ func main() {
 	if err != nil {
 		logger.Error("failed to read config", slog.Any("error", err))
 		os.Exit(1)
+	}
+
+	if cfg.Mode == "worker" {
+		crypto.UseWorkerBudget()
 	}
 
 	a, err := app.New(context.Background(), cfg, logger)

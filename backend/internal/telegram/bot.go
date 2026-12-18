@@ -2,12 +2,14 @@ package telegram
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"log/slog"
 	"strings"
 
 	"go-service-template/internal/models"
+	"go-service-template/pkg/crypto"
 
 	tgbot "github.com/go-telegram/bot"
 	tgmodels "github.com/go-telegram/bot/models"
@@ -221,8 +223,9 @@ func (b *Bot) handleLoginStart(ctx context.Context, bot *tgbot.Bot, msg *tgmodel
 	user, err := b.loginSvc.LoginViaTelegram(ctx, info)
 	if err != nil {
 		b.logger.Error("telegram bot: login failed", "chat_id", chatID, "error", err)
-		b.loginStore.FailSession(pollToken, err.Error())
-		b.reply(ctx, bot, chatID, "Не удалось войти: "+friendlyLoginError(err))
+		reason := "Не удалось войти: " + friendlyLoginError(err)
+		b.loginStore.FailSession(pollToken, reason)
+		b.reply(ctx, bot, chatID, reason)
 		return
 	}
 
@@ -238,6 +241,8 @@ func (b *Bot) handleLoginStart(ctx context.Context, bot *tgbot.Bot, msg *tgmodel
 func friendlyLoginError(err error) string {
 	msg := err.Error()
 	switch {
+	case errors.Is(err, crypto.ErrBusy):
+		return "сейчас много входов. Попробуй снова через пару секунд."
 	case strings.Contains(msg, "banned"):
 		return "ваш аккаунт заблокирован"
 	default:

@@ -28,7 +28,7 @@ func TestTelegramRegistration(t *testing.T) {
 	}
 	defer db.Close()
 	name := os.Getenv("SMOKE_USERNAME")
-	hash, err := crypto.GenerateHash(os.Getenv("SMOKE_PASSWORD"))
+	hash, err := crypto.GenerateHash(ctx, os.Getenv("SMOKE_PASSWORD"))
 	if err != nil {
 		t.Fatal(err)
 	}

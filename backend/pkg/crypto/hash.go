@@ -1,6 +1,7 @@
 package crypto
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -28,7 +29,26 @@ var (
 	}
 )
 
-func GenerateHash(password string) (string, error) {
+func GenerateHash(ctx context.Context, password string) (string, error) {
+	return GenerateHashAfter(ctx, password, nil)
+}
+
+// GenerateHashAfter reserves capacity before consuming a one-time proof.
+// A failed proof releases the slot without running Argon2.
+func GenerateHashAfter(ctx context.Context, password string, authorize func() error) (string, error) {
+	if err := passwordWork.acquire(ctx); err != nil {
+		return "", err
+	}
+	defer passwordWork.release()
+	if authorize != nil {
+		if err := authorize(); err != nil {
+			return "", err
+		}
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+	}
+
 	// Generate a cryptographically secure random salt
 	salt, err := generateRandomBytes(p.saltLength)
 	if err != nil {
@@ -57,7 +77,12 @@ func generateRandomBytes(n uint32) ([]byte, error) {
 	return b, nil
 }
 
-func ComparePasswordAndHash(password, encodedHash string) (bool, error) {
+func ComparePasswordAndHash(ctx context.Context, password, encodedHash string) (bool, error) {
+	if err := passwordWork.acquire(ctx); err != nil {
+		return false, err
+	}
+	defer passwordWork.release()
+
 	// Extract the params, salt and derived key from the encoded hash
 	p, salt, hash, err := decodeHash(encodedHash)
 	if err != nil {

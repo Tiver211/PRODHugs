@@ -94,7 +94,7 @@ func checkPasswordCodes(t *testing.T, db *pgxpool.Pool, svc *service, u *models.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := crypto.ComparePasswordAndHash(password, saved.HashedPassword); !ok || err != nil {
+	if ok, err := crypto.ComparePasswordAndHash(ctx, password, saved.HashedPassword); !ok || err != nil {
 		t.Fatal("new password not saved")
 	}
 	issue()
