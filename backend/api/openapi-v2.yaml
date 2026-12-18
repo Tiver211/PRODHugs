@@ -9,8 +9,9 @@ info:
 
     v2 endpoints, on top of the v1 service layer:
 
-      - GET /users/search supports an "@username" prefix that filters by
-        username substring only (no display_name match).
+      - GET /users/search ranks exact, prefix and substring matches and accepts
+        minor typos through PostgreSQL trigram similarity. An "@username"
+        prefix limits matches to usernames.
       - GET /users/{usernameOrId}/profile accepts either a UUID or a username
         (optionally prefixed with "@") in the path.
       - GET /daily-reward/status is a read-only status check for the daily
@@ -267,10 +268,10 @@ paths:
     get:
       summary: Search users (supports @username prefix)
       description: |
-        Substring search across username and display_name. When the `q`
-        parameter starts with `@`, the leading `@` is stripped and the
-        remainder is matched against `username` only — display_name matches
-        are dropped.
+        Exact usernames rank first, followed by exact display names, prefixes
+        and substrings. Search also tries the other English/Russian keyboard
+        layout from three characters and similar spellings from four characters.
+        A leading `@` limits all matches to usernames before pagination.
       operationId: searchUsersV2
       security:
         - BearerAuth: ["user", "admin"]
