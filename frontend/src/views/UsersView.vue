@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
-import { ChevronRight, Search, Loader2, Star, Send } from 'lucide-vue-next'
+import { ChevronRight, Loader2, Star, Send } from 'lucide-vue-next'
 import { useHugsStore, type SearchUser } from '@/stores/hugs'
 import { useOnlineStore } from '@/stores/online'
 import { useAuthStore } from '@/stores/auth'
@@ -10,6 +10,7 @@ import { formatRemainingTime } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import UserCard from '@/components/UserCard.vue'
+import PeopleSearch from '@/components/PeopleSearch.vue'
 import PersonAvatar from '@/components/PersonAvatar.vue'
 import PromotionModal from '@/components/PromotionModal.vue'
 
@@ -22,12 +23,16 @@ const ws = useWebSocket()
 const { now } = useTicker()
 const query = ref('')
 const searchTerm = computed(() => query.value.trim())
+const displayedTerm = ref('')
+const error = ref(false)
+const initialPage = ref<SearchUser[]>([])
 const users = ref<SearchUser[]>([])
 const loading = ref(false)
 const loadingVips = ref(false)
 const loadingMore = ref(false)
 const hasMore = ref(true)
 const sentinel = ref<HTMLElement | null>(null)
+const resultCount = computed(() => users.value.length + (hasMore.value ? '+' : ''))
 const promotionOpen = ref(false)
 
 watch(promotionOpen, (isOpen) => {
@@ -44,7 +49,7 @@ const sponsoredUsers = computed(() => {
 // ── Main list users (excluding those shown in sponsored slots) ──
 const mainListUsers = computed(() => {
   // Search results are ranked before pagination. Keep that order across pages.
-  if (searchTerm.value) return users.value
+  if (displayedTerm.value) return users.value
   const sponsoredIds = new Set(sponsoredUsers.value.map((u) => u.id.toLowerCase()))
 
   const list = users.value.filter((u) => !sponsoredIds.has(u.id.toLowerCase()))
@@ -133,16 +138,25 @@ async function search() {
   loading.value = true
   loadingMore.value = false
   loadingVips.value = true
-  hasMore.value = true
+  error.value = false
+  const term = searchTerm.value
   try {
     const [userList] = await Promise.all([
-      hugsStore.searchUsers(searchTerm.value, PAGE_SIZE, 0),
-      searchTerm.value ? Promise.resolve([]) : hugsStore.fetchVIPs(),
+      hugsStore.searchUsers(term, PAGE_SIZE, 0),
+      term ? Promise.resolve([]) : hugsStore.fetchVIPs(),
     ])
 
     if (gen !== searchGeneration) return
+    displayedTerm.value = term
     users.value = userList
+    if (!term) initialPage.value = userList.slice()
     hasMore.value = userList.length >= PAGE_SIZE
+  } catch {
+    if (gen !== searchGeneration) return
+    displayedTerm.value = term
+    error.value = true
+    users.value = []
+    hasMore.value = false
   } finally {
     if (gen === searchGeneration) {
       loading.value = false
@@ -163,9 +177,11 @@ async function refreshVIPs() {
       auth.fetchMe(),
       // Re-fetch current search results to update stars/borders in the main list
       !loading.value && pageLength <= 100
-        ? hugsStore.searchUsers(searchTerm.value, Math.max(PAGE_SIZE, pageLength), 0).then((res) => {
-            if (gen === searchGeneration && users.value.length === pageLength) users.value = res
-          })
+        ? hugsStore
+            .searchUsers(searchTerm.value, Math.max(PAGE_SIZE, pageLength), 0)
+            .then((res) => {
+              if (gen === searchGeneration && users.value.length === pageLength) users.value = res
+            })
         : undefined,
     ])
   } catch {
@@ -205,12 +221,80 @@ function observeSentinel() {
   observer.observe(sentinel.value)
 }
 
-watch(searchTerm, () => {
+// Read the old grid in one pass. Removing a card from flow changes all later positions.
+const grid = ref<{ $el: HTMLElement }>()
+const positions = new WeakMap<Element, { left: number; top: number; width: number }>()
+const moves = new WeakMap<HTMLElement, Animation>()
+watch(mainListUsers, async () => {
+  const list = grid.value?.$el
+  if (!list || !window.matchMedia('(prefers-reduced-motion: no-preference)').matches) return
+  const rows = Array.from(list.children).filter(
+    (row): row is HTMLElement => row instanceof HTMLElement && !row.inert,
+  )
+  for (const row of rows) {
+    positions.set(row, { left: row.offsetLeft, top: row.offsetTop, width: row.offsetWidth })
+  }
+  await nextTick()
+  if (!list.isConnected) return
+
+  // Keep nearby people in sight. Crossing a column or travelling a screenful
+  // would obscure unrelated profiles, so reveal those rows in place instead.
+  const changes = rows.flatMap((row) => {
+    const old = positions.get(row)
+    if (!old || row.inert || row.parentElement !== list) return []
+    const dy = old.top - row.offsetTop
+    const across = old.left !== row.offsetLeft
+    return dy || across ? [{ row, dy, across }] : []
+  })
+  for (const { row, dy, across } of changes) {
+    const far = across || Math.abs(dy) > 180
+    const from = far ? Math.sign(dy || 1) * 14 : dy
+    moves.get(row)?.cancel()
+    moves.set(
+      row,
+      row.animate(
+        [
+          { transform: 'translateY(' + from + 'px)', opacity: far ? 0 : 1 },
+          { transform: 'translateY(0)', opacity: 1 },
+        ],
+        {
+          duration: far ? 265 : 330,
+          delay: far ? 70 : 35,
+          easing: 'cubic-bezier(.25,.76,.18,1)',
+          fill: 'backwards',
+        },
+      ),
+    )
+  }
+})
+function freezeLeavingRow(el: Element) {
+  if (!(el instanceof HTMLElement)) return
+  el.inert = true
+  moves.get(el)?.cancel()
+  const old = positions.get(el)
+  if (old)
+    Object.assign(el.style, { left: old.left + 'px', top: old.top + 'px', width: old.width + 'px' })
+}
+
+watch(searchTerm, (term) => {
   // Invalidate outstanding page and VIP requests during the debounce window.
   searchGeneration++
   loading.value = true
+  loadingMore.value = false
+  error.value = false
   if (debounceTimer) clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(search, 300)
+  if (!term) {
+    if (displayedTerm.value || !users.value.length) {
+      displayedTerm.value = ''
+      users.value = initialPage.value.slice()
+      hasMore.value = users.value.length >= PAGE_SIZE
+    }
+    if (!users.value.length) {
+      void search()
+      return
+    }
+  }
+  debounceTimer = setTimeout(search, 190)
 })
 
 let wsCleanup: (() => void) | null = null
@@ -255,53 +339,66 @@ onUnmounted(() => {
       >
     </div>
 
-    <div class="flex items-center gap-2">
-      <div
-        class="flex items-center gap-2 min-w-0 rounded-2xl border bg-card px-4 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 flex-1"
-      >
-        <Search class="size-4 shrink-0 text-muted-foreground" />
-        <input
-          v-model="query"
-          type="search"
-          autocapitalize="off"
-          autocorrect="off"
-          spellcheck="false"
-          class="flex h-13 w-full min-w-0 bg-transparent py-1 text-base outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
-          placeholder="Имя или @ник"
-          aria-label="Поиск людей"
-          maxlength="64"
-        />
-      </div>
-    </div>
+    <PeopleSearch v-model="query" :busy="loading && !!searchTerm" />
 
-    <button class="outbox" aria-haspopup="dialog" @click="hugsStore.outgoingOpen = true">
-      <span class="flex items-center gap-3">
-        <span v-if="hugsStore.outgoingHugs.length" class="flex -space-x-2">
-          <PersonAvatar
-            v-for="h in hugsStore.outgoingHugs.slice(0, 3)"
-            :key="h.id"
-            :user="{
-              id: h.receiver_id,
-              username: h.receiver_username,
-              display_name: h.receiver_display_name,
-            }"
-            class="size-8 rounded-full text-[10px] ring-2 ring-card"
-          />
+    <div class="people-tools">
+      <div class="result-label" role="status" aria-live="polite">
+        <span v-if="displayedTerm && !error">
+          {{ displayedTerm.startsWith('@') ? 'По нику' : 'Найдено' }}
+          <Transition name="digit">
+            <b :key="resultCount">{{ resultCount }}</b>
+          </Transition>
         </span>
-        <Send v-else :size="19" class="text-muted-foreground" />
-        <span class="font-semibold">Исходящие</span>
-      </span>
-      <span
-        class="flex items-center gap-2 text-sm"
-        :class="free ? 'text-muted-foreground' : 'text-primary'"
+      </div>
+      <button
+        class="quick-outbox"
+        v-if="displayedTerm"
+        aria-haspopup="dialog"
+        @click="hugsStore.outgoingOpen = true"
       >
-        {{
-          free ? 'Свободно ' + free + ' из ' + hugsStore.slotInfo.total_slots : 'Все места заняты'
-        }}
-        <ChevronRight :size="17" />
-      </span>
-    </button>
-    <p v-if="isMeOutbid || isMeOnCooldown" class="text-sm text-muted-foreground">
+        <Send :size="16" />Исходящие
+      </button>
+      <Transition name="fold">
+        <button
+          v-if="!displayedTerm"
+          class="outbox"
+          aria-haspopup="dialog"
+          @click="hugsStore.outgoingOpen = true"
+        >
+          <span class="flex items-center gap-3">
+            <span v-if="hugsStore.outgoingHugs.length" class="avatars flex -space-x-2">
+              <PersonAvatar
+                v-for="h in hugsStore.outgoingHugs.slice(0, 3)"
+                :key="h.id"
+                :user="{
+                  id: h.receiver_id,
+                  username: h.receiver_username,
+                  display_name: h.receiver_display_name,
+                }"
+                class="size-8 rounded-full text-[10px] ring-2 ring-card"
+              />
+            </span>
+            <Send v-else :size="19" class="text-muted-foreground" />
+            <span class="font-semibold">Исходящие</span>
+          </span>
+          <span
+            class="flex items-center gap-2 text-sm"
+            :class="free ? 'text-muted-foreground' : 'text-primary'"
+          >
+            {{
+              free
+                ? 'Свободно ' + free + ' из ' + hugsStore.slotInfo.total_slots
+                : 'Все места заняты'
+            }}
+            <ChevronRight :size="17" />
+          </span>
+        </button>
+      </Transition>
+    </div>
+    <p
+      v-if="!displayedTerm && (isMeOutbid || isMeOnCooldown)"
+      class="text-sm text-muted-foreground"
+    >
       {{
         isMeOutbid
           ? 'Твою VIP-ставку перебили. Подними ставку, чтобы вернуться в начало списка.'
@@ -309,7 +406,7 @@ onUnmounted(() => {
       }}
     </p>
     <!-- ── VIP Slots (Top 3) ── -->
-    <div v-if="!searchTerm && !loading && sponsoredUsers.length" class="space-y-2">
+    <div v-if="!displayedTerm && sponsoredUsers.length" class="space-y-2">
       <p class="text-sm font-semibold text-primary">VIP-места</p>
       <div class="grid gap-x-10 lg:grid-cols-2 motion-list">
         <!-- Real promoted users -->
@@ -317,21 +414,48 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div v-if="loading && users.length === 0" class="space-y-3">
-      <Skeleton v-for="i in 5" :key="i" class="h-16 w-full rounded-lg" />
-    </div>
-
-    <div v-else-if="users.length === 0" class="blank">Никого не нашли. Попробуй другой ник.</div>
-
-    <div v-else class="space-y-2">
-      <TransitionGroup name="user-list" tag="div" class="grid gap-x-10 lg:grid-cols-2 motion-list">
-        <UserCard v-for="user in mainListUsers" :key="user.id" :user="user" :is-vip="false" />
+    <section id="people-results" :aria-busy="loading" class="people-results">
+      <div v-if="loading && users.length === 0 && !displayedTerm" class="space-y-3">
+        <Skeleton v-for="i in 5" :key="i" class="h-16 w-full rounded-lg" />
+      </div>
+      <TransitionGroup
+        ref="grid"
+        name="people"
+        tag="div"
+        class="people-grid grid gap-x-10 lg:grid-cols-2"
+        @before-leave="freezeLeavingRow"
+      >
+        <UserCard
+          v-for="(user, i) in mainListUsers"
+          :key="user.id"
+          :user="user"
+          :search="displayedTerm"
+          :style="{ '--delay': i < 8 ? i * 19 + 'ms' : '0ms' }"
+        />
       </TransitionGroup>
-
-      <div v-if="hasMore" ref="sentinel" class="flex justify-center py-4">
+      <Transition name="empty">
+        <div v-if="!users.length && (!loading || displayedTerm) && !error" class="no-people">
+          <div class="lookout" aria-hidden="true">
+            <img src="/mark.svg" width="56" height="42" alt="" />
+          </div>
+          <h2>Никого не нашли</h2>
+          <p>
+            {{
+              displayedTerm.startsWith('@')
+                ? 'Убери @, чтобы искать и по имени.'
+                : 'Попробуй часть имени или ника.'
+            }}
+          </p>
+        </div>
+        <div v-else-if="error" class="no-people" role="alert">
+          <p>Не удалось загрузить список.</p>
+          <button type="button" class="text-primary py-2" @click="search">Повторить поиск</button>
+        </div>
+      </Transition>
+      <div v-if="hasMore && users.length" ref="sentinel" class="flex justify-center py-4">
         <Loader2 v-if="loadingMore" class="size-5 animate-spin text-muted-foreground" />
       </div>
-    </div>
+    </section>
 
     <PromotionModal v-model:open="promotionOpen" @success="search" />
   </div>
@@ -339,13 +463,18 @@ onUnmounted(() => {
 
 <style scoped>
 .outbox {
+  position: relative;
+  z-index: 1;
+  min-height: 56px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
   width: 100%;
-  margin-top: -8px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   background: var(--card);
   border-radius: 16px;
   padding: 14px 18px;
@@ -360,11 +489,160 @@ onUnmounted(() => {
     padding: 12px 14px;
     font-size: 14px;
   }
-  .outbox > span:first-child > span:first-child {
+  .outbox .avatars {
     display: none;
   }
 }
-.user-list-move {
-  transition: transform 320ms var(--ease-arrive);
+.people-tools {
+  display: grid;
+  margin-top: -8px;
+  min-height: 56px;
+  align-items: center;
+}
+.people-tools > * {
+  grid-area: 1 / 1;
+}
+.quick-outbox {
+  display: flex;
+  justify-self: end;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding-left: 12px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+.quick-outbox:hover {
+  color: var(--foreground);
+}
+.result-label {
+  justify-self: start;
+}
+.result-label > span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+.result-label b {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+  font-weight: 610;
+}
+.people-grid {
+  position: relative;
+}
+.people-leave-active {
+  position: absolute;
+  pointer-events: none;
+}
+.people-results {
+  position: relative;
+  margin-top: -5px;
+}
+.no-people {
+  padding: 36px 0;
+  text-align: center;
+  border-top: 1px solid var(--border);
+}
+.no-people h2 {
+  font-size: 21px;
+  font-weight: 670;
+  letter-spacing: -0.025em;
+}
+.no-people p {
+  font-size: 14px;
+  color: var(--muted-foreground);
+  margin-top: 4px;
+}
+.lookout {
+  display: grid;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fold-enter-active,
+  .fold-leave-active {
+    transition:
+      clip-path 270ms var(--ease-arrive),
+      opacity 180ms;
+  }
+  .fold-enter-from,
+  .fold-leave-to {
+    clip-path: inset(0 0 0 85% round 16px);
+    opacity: 0;
+  }
+  .fold-enter-to,
+  .fold-leave-from {
+    clip-path: inset(0 round 16px);
+  }
+  .fold-leave-active {
+    pointer-events: none;
+  }
+  .result-label > span,
+  .quick-outbox {
+    animation: reveal-tools 290ms var(--ease-arrive) 65ms backwards;
+  }
+  @keyframes reveal-tools {
+    from {
+      opacity: 0;
+      transform: translateX(8px);
+    }
+  }
+  .people-enter-active {
+    transition:
+      opacity 210ms ease-out var(--delay),
+      transform 355ms var(--ease-arrive) var(--delay);
+  }
+  .people-enter-from {
+    opacity: 0;
+    transform: translateY(11px);
+  }
+  .people-leave-active {
+    transition:
+      opacity 95ms,
+      transform 125ms ease-in;
+  }
+  .people-leave-to {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+  .digit-leave-active {
+    display: none;
+  }
+  .digit-enter-active {
+    transition:
+      transform 250ms var(--ease-arrive),
+      opacity 150ms;
+  }
+  .digit-enter-from {
+    opacity: 0;
+    transform: translateY(60%);
+  }
+  .empty-enter-active {
+    transition:
+      opacity 230ms 70ms,
+      transform 310ms var(--ease-arrive) 70ms;
+  }
+  .empty-enter-from {
+    transform: translateY(9px);
+    opacity: 0;
+  }
+  .empty-enter-active img {
+    animation: peek 530ms var(--ease-arrive) 80ms both;
+  }
+  @keyframes peek {
+    from {
+      transform: translateY(5px) rotate(0);
+    }
+    50% {
+      transform: rotate(-9deg);
+    }
+    to {
+      transform: rotate(0);
+    }
+  }
 }
 </style>
