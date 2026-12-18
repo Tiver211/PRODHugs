@@ -1210,7 +1210,11 @@ func (q *Queries) PromoteUser(ctx context.Context, arg PromoteUserParams) (User,
 }
 
 const searchUsers = `-- name: SearchUsers :many
-SELECT 
+WITH search_input AS (
+    SELECT $4::text AS needle, $5::boolean AS username_only,
+           $6::text AS pattern, NULLIF($7::text, '') AS layout
+)
+SELECT
     u.id, u.username, u.role, u.gender, u.display_name, u.tag, u.special_tag,
     (u.telegram_id IS NOT NULL)::bool AS is_telegram_linked,
     u.promoted_until, u.promotion_message, u.promotion_bid,
@@ -1230,34 +1234,54 @@ SELECT
         ) h
     ), -1)::float AS avg_response_time
 FROM users u
-LEFT JOIN LATERAL (
-    SELECT MAX(created_at) AS last_visit
-    FROM refresh_tokens
-    WHERE user_id = u.id
-) rt ON true
-WHERE (u.username ILIKE '%' || $1::text || '%' OR u.display_name ILIKE '%' || $1::text || '%')
+CROSS JOIN search_input s
+WHERE (
+        u.username ILIKE s.pattern
+        OR u.username ILIKE '%' || s.layout || '%'
+        OR (length(s.needle) >= 4 AND u.username % s.needle)
+        OR (NOT s.username_only AND (
+            u.display_name ILIKE s.pattern
+            OR u.display_name ILIKE '%' || s.layout || '%'
+            OR (length(s.needle) >= 4 AND (u.display_name % s.needle OR u.display_name %> s.needle))
+        ))
+    )
   AND u.banned_at IS NULL
   AND u.id NOT IN (
-    SELECT blocked_id FROM user_blocks WHERE blocker_id = $2::uuid
+    SELECT blocked_id FROM user_blocks WHERE blocker_id = $1::uuid
     UNION
-    SELECT blocker_id FROM user_blocks WHERE blocked_id = $2::uuid
+    SELECT blocker_id FROM user_blocks WHERE blocked_id = $1::uuid
   )
-ORDER BY 
-    (u.promoted_until > NOW()) DESC,
-    u.promotion_bid DESC,
-    (EXISTS (
-        SELECT 1 FROM hugs 
-        WHERE (receiver_id = u.id OR giver_id = u.id) AND status = 'completed' AND accepted_at > NOW() - interval '3 days'
-    )) DESC,
-    COALESCE(rt.last_visit, u.created_at) DESC NULLS LAST
-LIMIT $4::int OFFSET $3::int
+ORDER BY
+    CASE
+        WHEN lower(u.username) = s.needle THEN 0
+        WHEN NOT s.username_only AND lower(u.display_name) = s.needle THEN 1
+        WHEN starts_with(lower(u.username), s.needle) THEN 2
+        WHEN NOT s.username_only AND starts_with(lower(u.display_name), s.needle) THEN 3
+        WHEN u.username ILIKE s.pattern THEN 4
+        WHEN NOT s.username_only AND u.display_name ILIKE s.pattern THEN 5
+        WHEN u.username ILIKE s.layout THEN 6
+        WHEN NOT s.username_only AND u.display_name ILIKE s.layout THEN 7
+        WHEN u.username ILIKE '%' || s.layout || '%' THEN 8
+        WHEN NOT s.username_only AND u.display_name ILIKE '%' || s.layout || '%' THEN 9
+        ELSE 10
+    END,
+    GREATEST(
+        word_similarity(s.needle, u.username),
+        CASE WHEN NOT s.username_only THEN word_similarity(s.needle, u.display_name) END
+    ) DESC,
+    similarity(u.username, s.needle) DESC,
+    length(u.username), u.id
+LIMIT $3::int OFFSET $2::int
 `
 
 type SearchUsersParams struct {
-	Query    string
-	ViewerID uuid.UUID
-	Off      int32
-	Lim      int32
+	ViewerID     uuid.UUID
+	Off          int32
+	Lim          int32
+	Query        string
+	UsernameOnly bool
+	Pattern      string
+	Layout       string
 }
 
 type SearchUsersRow struct {
@@ -1280,10 +1304,13 @@ type SearchUsersRow struct {
 
 func (q *Queries) SearchUsers(ctx context.Context, arg SearchUsersParams) ([]SearchUsersRow, error) {
 	rows, err := q.db.Query(ctx, searchUsers,
-		arg.Query,
 		arg.ViewerID,
 		arg.Off,
 		arg.Lim,
+		arg.Query,
+		arg.UsernameOnly,
+		arg.Pattern,
+		arg.Layout,
 	)
 	if err != nil {
 		return nil, err

@@ -2,6 +2,8 @@ package hug
 
 import (
 	"context"
+	"strings"
+
 	"go-service-template/internal/db/sqlc/storage"
 	"go-service-template/internal/models"
 	"go-service-template/internal/repository"
@@ -77,6 +79,8 @@ func (r *repo) GetUserStats(ctx context.Context, userID uuid.UUID, gender *strin
 func (r *repo) SearchUsers(ctx context.Context, query string, viewerID uuid.UUID, limit, offset int32) ([]*models.User, error) {
 	q := repository.Queries(ctx, r.q)
 
+	query, usernameOnly := strings.CutPrefix(strings.TrimSpace(query), "@")
+	query = strings.ToLower(strings.TrimSpace(query))
 	if query == "" {
 		rows, err := q.ListAllUsers(ctx, storage.ListAllUsersParams{
 			ViewerID: viewerID,
@@ -94,10 +98,13 @@ func (r *repo) SearchUsers(ctx context.Context, query string, viewerID uuid.UUID
 	}
 
 	rows, err := q.SearchUsers(ctx, storage.SearchUsersParams{
-		Query:    query,
-		ViewerID: viewerID,
-		Lim:      limit,
-		Off:      offset,
+		Query:        query,
+		UsernameOnly: usernameOnly,
+		Pattern:      "%" + escapeSearch.Replace(query) + "%",
+		Layout:       escapeSearch.Replace(switchSearchLayout(query)),
+		ViewerID:     viewerID,
+		Lim:          limit,
+		Off:          offset,
 	})
 	if err != nil {
 		return nil, err

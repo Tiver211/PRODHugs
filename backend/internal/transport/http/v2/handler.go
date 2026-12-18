@@ -69,21 +69,19 @@ var _ StrictServerInterface = (*Handler)(nil)
 
 // ── /users/search ──────────────────────────────────────────────────────────
 
-// SearchUsersV2 implements substring search with optional "@username" prefix.
-// When q starts with "@", display_name matches from the underlying v1 service
-// are filtered out in-memory. The dataset is small enough that this keeps the
-// implementation simple without adding a dedicated SQL query.
+// SearchUsersV2 implements ranked substring and typo-tolerant search with an
+// optional "@username" prefix. The SQL query applies the prefix before
+// pagination so username-only searches do not lose results to display names.
 func (h *Handler) SearchUsersV2(ctx context.Context, req SearchUsersV2RequestObject) (SearchUsersV2ResponseObject, error) {
 	viewerID, _ := userIDFromCtx(ctx)
 	if viewerID == uuid.Nil {
 		return SearchUsersV2401JSONResponse{UnauthorizedJSONResponse{Code: "UNAUTHORIZED", Message: "missing viewer"}}, nil
 	}
 
-	raw := ""
+	query := ""
 	if req.Params.Q != nil {
-		raw = *req.Params.Q
+		query = *req.Params.Q
 	}
-	query, usernameOnly := parseSearchQuery(raw)
 
 	limit := int32(20)
 	offset := int32(0)
@@ -99,31 +97,11 @@ func (h *Handler) SearchUsersV2(ctx context.Context, req SearchUsersV2RequestObj
 		return nil, err
 	}
 
-	if usernameOnly && query != "" {
-		needle := strings.ToLower(query)
-		filtered := make([]*models.User, 0, len(users))
-		for _, u := range users {
-			if strings.Contains(strings.ToLower(u.Username), needle) {
-				filtered = append(filtered, u)
-			}
-		}
-		users = filtered
-	}
-
 	out := make(SearchUsersV2200JSONResponse, len(users))
 	for i, u := range users {
 		out[i] = toUserListItem(u)
 	}
 	return out, nil
-}
-
-// parseSearchQuery normalises the q parameter. When q starts with "@" the
-// remainder is treated as a username-only filter (usernameOnly=true).
-func parseSearchQuery(raw string) (query string, usernameOnly bool) {
-	if strings.HasPrefix(raw, "@") {
-		return strings.TrimPrefix(raw, "@"), true
-	}
-	return raw, false
 }
 
 func toUserListItem(u *models.User) UserListItem {

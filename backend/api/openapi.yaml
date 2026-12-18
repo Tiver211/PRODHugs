@@ -1418,7 +1418,12 @@ paths:
 
   /users/search:
     get:
-      summary: Search users by username
+      summary: Search users by username or display name
+      description: |
+        Exact usernames rank first, followed by exact display names, prefixes
+        and substrings. Search also tries the other English/Russian keyboard
+        layout from three characters and similar spellings from four characters.
+        A leading `@` limits all matches to usernames before pagination.
       operationId: searchUsers
       security:
         - BearerAuth: ["user", "admin"]

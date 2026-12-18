@@ -21,6 +21,7 @@ const auth = useAuthStore()
 const ws = useWebSocket()
 const { now } = useTicker()
 const query = ref('')
+const searchTerm = computed(() => query.value.trim())
 const users = ref<SearchUser[]>([])
 const loading = ref(false)
 const loadingVips = ref(false)
@@ -42,9 +43,9 @@ const sponsoredUsers = computed(() => {
 
 // ── Main list users (excluding those shown in sponsored slots) ──
 const mainListUsers = computed(() => {
-  const sponsoredIds = new Set(
-    query.value ? [] : sponsoredUsers.value.map((u) => u.id.toLowerCase()),
-  )
+  // Search results are ranked before pagination. Keep that order across pages.
+  if (searchTerm.value) return users.value
+  const sponsoredIds = new Set(sponsoredUsers.value.map((u) => u.id.toLowerCase()))
 
   const list = users.value.filter((u) => !sponsoredIds.has(u.id.toLowerCase()))
 
@@ -135,8 +136,8 @@ async function search() {
   hasMore.value = true
   try {
     const [userList] = await Promise.all([
-      hugsStore.searchUsers(query.value, PAGE_SIZE, 0),
-      query.value ? Promise.resolve([]) : hugsStore.fetchVIPs(),
+      hugsStore.searchUsers(searchTerm.value, PAGE_SIZE, 0),
+      searchTerm.value ? Promise.resolve([]) : hugsStore.fetchVIPs(),
     ])
 
     if (gen !== searchGeneration) return
@@ -153,20 +154,24 @@ async function search() {
 }
 
 async function refreshVIPs() {
+  const gen = searchGeneration
+  const pageLength = users.value.length
   try {
     loadingVips.value = true
     await Promise.all([
       hugsStore.fetchVIPs(),
       auth.fetchMe(),
       // Re-fetch current search results to update stars/borders in the main list
-      hugsStore.searchUsers(query.value, Math.max(PAGE_SIZE, users.value.length), 0).then((res) => {
-        users.value = res
-      }),
+      !loading.value && pageLength <= 100
+        ? hugsStore.searchUsers(searchTerm.value, Math.max(PAGE_SIZE, pageLength), 0).then((res) => {
+            if (gen === searchGeneration && users.value.length === pageLength) users.value = res
+          })
+        : undefined,
     ])
   } catch {
     // Ignore
   } finally {
-    loadingVips.value = false
+    if (gen === searchGeneration) loadingVips.value = false
   }
 }
 
@@ -175,7 +180,7 @@ async function loadMore() {
   const gen = searchGeneration
   loadingMore.value = true
   try {
-    const result = await hugsStore.searchUsers(query.value, PAGE_SIZE, users.value.length)
+    const result = await hugsStore.searchUsers(searchTerm.value, PAGE_SIZE, users.value.length)
     if (gen !== searchGeneration) return
     users.value.push(...result)
     hasMore.value = result.length >= PAGE_SIZE
@@ -200,7 +205,10 @@ function observeSentinel() {
   observer.observe(sentinel.value)
 }
 
-watch(query, () => {
+watch(searchTerm, () => {
+  // Invalidate outstanding page and VIP requests during the debounce window.
+  searchGeneration++
+  loading.value = true
   if (debounceTimer) clearTimeout(debounceTimer)
   debounceTimer = setTimeout(search, 300)
 })
@@ -254,7 +262,10 @@ onUnmounted(() => {
         <Search class="size-4 shrink-0 text-muted-foreground" />
         <input
           v-model="query"
-          type="text"
+          type="search"
+          autocapitalize="off"
+          autocorrect="off"
+          spellcheck="false"
           class="flex h-13 w-full min-w-0 bg-transparent py-1 text-base outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
           placeholder="Имя или @ник"
           aria-label="Поиск людей"
@@ -298,7 +309,7 @@ onUnmounted(() => {
       }}
     </p>
     <!-- ── VIP Slots (Top 3) ── -->
-    <div v-if="!query && !loading && sponsoredUsers.length" class="space-y-2">
+    <div v-if="!searchTerm && !loading && sponsoredUsers.length" class="space-y-2">
       <p class="text-sm font-semibold text-primary">VIP-места</p>
       <div class="grid gap-x-10 lg:grid-cols-2 motion-list">
         <!-- Real promoted users -->
