@@ -69,8 +69,8 @@ const formatResponseTime = (seconds: number) => {
           <span
             v-if="user.avg_response_time != null && user.avg_response_time >= 0"
             class="inline-flex items-center gap-1"
-            title="Среднее время ответа"
-            ><Zap :size="13" /><span class="sr-only">Среднее время ответа</span
+            title="Медианное время ответа"
+            ><Zap :size="13" /><span class="sr-only">Медианное время ответа</span
             >{{ formatResponseTime(user.avg_response_time) }}</span
           >
           <UserTag :tag="user.tag" />

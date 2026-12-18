@@ -423,7 +423,7 @@ components:
         avg_response_time:
           type: number
           nullable: true
-          description: Average response time in seconds
+          description: Median response time in seconds, calculated from the latest 30 completed hugs
         promoted_until:
           type: string
           format: date-time

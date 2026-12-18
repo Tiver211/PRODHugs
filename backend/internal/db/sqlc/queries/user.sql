@@ -8,7 +8,7 @@ SELECT
     u.*, 
     COALESCE(b.amount, 0)::int AS balance,
     COALESCE((
-        SELECT AVG(EXTRACT(EPOCH FROM (h.accepted_at - h.created_at)))
+        SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (h.accepted_at - h.created_at)))
         FROM (
             SELECT accepted_at, created_at
             FROM hugs
@@ -26,7 +26,7 @@ SELECT
     u.*, 
     COALESCE(b.amount, 0)::int AS balance,
     COALESCE((
-        SELECT AVG(EXTRACT(EPOCH FROM (h.accepted_at - h.created_at)))
+        SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (h.accepted_at - h.created_at)))
         FROM (
             SELECT accepted_at, created_at
             FROM hugs
@@ -50,7 +50,7 @@ SELECT
         WHERE (receiver_id = u.id OR giver_id = u.id) AND status = 'completed' AND accepted_at > NOW() - interval '3 days'
     ))::bool AS is_recently_active,
     COALESCE((
-        SELECT AVG(EXTRACT(EPOCH FROM (h.accepted_at - h.created_at)))
+        SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (h.accepted_at - h.created_at)))
         FROM (
             SELECT accepted_at, created_at
             FROM hugs
@@ -93,7 +93,7 @@ SELECT
         WHERE (receiver_id = u.id OR giver_id = u.id) AND status = 'completed' AND accepted_at > NOW() - interval '3 days'
     ))::bool AS is_recently_active,
     COALESCE((
-        SELECT AVG(EXTRACT(EPOCH FROM (h.accepted_at - h.created_at)))
+        SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (h.accepted_at - h.created_at)))
         FROM (
             SELECT accepted_at, created_at
             FROM hugs
@@ -135,7 +135,7 @@ SELECT
         WHERE receiver_id = u.id AND status = 'completed' AND accepted_at > NOW() - interval '3 days'
     ))::bool AS is_recently_active,
     COALESCE((
-        SELECT AVG(EXTRACT(EPOCH FROM (h.accepted_at - h.created_at)))
+        SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (h.accepted_at - h.created_at)))
         FROM (
             SELECT accepted_at, created_at
             FROM hugs
@@ -232,7 +232,7 @@ SELECT
     u.*, 
     COALESCE(b.amount, 0)::int AS balance,
     COALESCE((
-        SELECT AVG(EXTRACT(EPOCH FROM (h.accepted_at - h.created_at)))
+        SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (h.accepted_at - h.created_at)))
         FROM (
             SELECT accepted_at, created_at
             FROM hugs
