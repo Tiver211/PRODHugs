@@ -1,27 +1,44 @@
-import { createApp } from 'vue'
+import { createApp, h } from 'vue'
 import { createPinia } from 'pinia'
 
 import App from './App.vue'
 import router from './router'
 import { useAuthStore } from './stores/auth'
-import { getTelegramWebApp, setupTelegramWebApp } from './lib/telegram'
+import { isTelegramLaunch, setupTelegramWebApp } from './lib/telegram'
 
 import './assets/main.css'
 import 'vue-sonner/style.css'
 
-const app = createApp(App)
-const pinia = createPinia()
-
-// Telegram's signed initData is exchanged for the same JWT used by the browser
-// site before the router starts its auth guards. Regular browsers skip this.
-const telegram = getTelegramWebApp()
-if (telegram?.initData) {
-  const auth = useAuthStore(pinia)
-  await auth.loginWithTelegramMiniApp(telegram.initData)
+async function start() {
+  const pinia = createPinia()
+  if (isTelegramLaunch(window)) {
+    // Load the bridge from our own origin before Vue Router consumes the hash.
+    const telegram = await import('@twa-dev/sdk').then(
+      () => window.Telegram?.WebApp,
+      () => undefined,
+    )
+    if (telegram) setupTelegramWebApp(router, telegram)
+    if (
+      !telegram?.initData ||
+      !(await useAuthStore(pinia).loginWithTelegramMiniApp(telegram.initData))
+    ) {
+      // Neither the router nor App may refresh a different account's cookie here.
+      createApp({
+        render: () =>
+          h('main', { class: 'grid min-h-dvh place-content-center gap-2 p-6 text-center' }, [
+            h('h1', { class: 'text-xl font-semibold' }, 'Не удалось войти через Telegram'),
+            h(
+              'p',
+              { class: 'text-muted-foreground' },
+              'Закрой приложение и открой его заново из бота.',
+            ),
+          ]),
+      }).mount('#app')
+      return
+    }
+    window.history.replaceState(window.history.state, '', location.pathname + location.search)
+  }
+  createApp(App).use(pinia).use(router).mount('#app')
 }
 
-app.use(pinia)
-app.use(router)
-setupTelegramWebApp(router)
-
-app.mount('#app')
+void start()
