@@ -42,7 +42,16 @@ WHERE u.id = $1;
 -- name: SearchUsers :many
 WITH search_input AS (
     SELECT @query::text AS needle, @username_only::boolean AS username_only,
-           @pattern::text AS pattern, NULLIF(@layout::text, '') AS layout
+           @pattern::text AS pattern, NULLIF(@layout::text, '') AS layout,
+           (@query::text) COLLATE "C" ~ '[а-яё]' AS cyrillic
+), typo_matches AS MATERIALIZED (
+    -- Plan the GIN lookup independently of the substring scan. In a C
+    -- database pg_trgm cannot use Cyrillic substrings to narrow that scan.
+    SELECT candidate.id
+    FROM users candidate
+    WHERE NOT @username_only::boolean AND length(@query::text) >= 4
+      AND (@query::text) COLLATE "C" ~ '[а-яё]'
+      AND prodhugs_name_keys(candidate.display_name, false) && prodhugs_name_keys(@query::text, true)
 )
 SELECT
     u.id, u.username, u.role, u.gender, u.display_name, u.tag, u.special_tag,
@@ -65,14 +74,17 @@ SELECT
     ), -1)::float AS avg_response_time
 FROM users u
 CROSS JOIN search_input s
+-- The database default may only fold ASCII. Keep the original display name for the response.
+CROSS JOIN LATERAL (SELECT u.display_name COLLATE pg_unicode_fast AS name) d
 WHERE (
         u.username ILIKE s.pattern
         OR u.username ILIKE '%' || s.layout || '%'
-        OR (length(s.needle) >= 4 AND u.username % s.needle)
+        OR (length(s.needle) >= 4 AND NOT s.cyrillic AND u.username % s.needle)
         OR (NOT s.username_only AND (
-            u.display_name ILIKE s.pattern
-            OR u.display_name ILIKE '%' || s.layout || '%'
-            OR (length(s.needle) >= 4 AND (u.display_name % s.needle OR u.display_name %> s.needle))
+            d.name ILIKE s.pattern
+            OR d.name ILIKE '%' || s.layout || '%'
+            OR (length(s.needle) >= 4 AND NOT s.cyrillic AND (d.name % s.needle OR d.name %> s.needle))
+            OR (s.cyrillic AND u.id IN (SELECT id FROM typo_matches))
         ))
     )
   AND u.banned_at IS NULL
@@ -84,20 +96,21 @@ WHERE (
 ORDER BY
     CASE
         WHEN lower(u.username) = s.needle THEN 0
-        WHEN NOT s.username_only AND lower(u.display_name) = s.needle THEN 1
+        WHEN NOT s.username_only AND lower(d.name) = s.needle THEN 1
         WHEN starts_with(lower(u.username), s.needle) THEN 2
-        WHEN NOT s.username_only AND starts_with(lower(u.display_name), s.needle) THEN 3
+        WHEN NOT s.username_only AND starts_with(lower(d.name), s.needle) THEN 3
         WHEN u.username ILIKE s.pattern THEN 4
-        WHEN NOT s.username_only AND u.display_name ILIKE s.pattern THEN 5
+        WHEN NOT s.username_only AND d.name ILIKE s.pattern THEN 5
         WHEN u.username ILIKE s.layout THEN 6
-        WHEN NOT s.username_only AND u.display_name ILIKE s.layout THEN 7
+        WHEN NOT s.username_only AND d.name ILIKE s.layout THEN 7
         WHEN u.username ILIKE '%' || s.layout || '%' THEN 8
-        WHEN NOT s.username_only AND u.display_name ILIKE '%' || s.layout || '%' THEN 9
+        WHEN NOT s.username_only AND d.name ILIKE '%' || s.layout || '%' THEN 9
         ELSE 10
     END,
+    CASE WHEN s.cyrillic AND NOT s.username_only THEN length(d.name) END,
     GREATEST(
         word_similarity(s.needle, u.username),
-        CASE WHEN NOT s.username_only THEN word_similarity(s.needle, u.display_name) END
+        CASE WHEN NOT s.username_only THEN word_similarity(s.needle, d.name) END
     ) DESC,
     similarity(u.username, s.needle) DESC,
     length(u.username), u.id

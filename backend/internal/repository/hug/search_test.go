@@ -48,17 +48,23 @@ func TestSearchUsers(t *testing.T) {
 	defer func() { _ = tx.Rollback(ctx) }()
 	_, err = tx.Exec(ctx, `
 CREATE TEMP TABLE users (LIKE public.users INCLUDING DEFAULTS);
+-- Reproduce ASCII-only case conversion even on a Unicode-aware CI database.
+ALTER TABLE users ALTER COLUMN display_name TYPE text COLLATE "C";
 CREATE TEMP TABLE user_blocks (LIKE public.user_blocks INCLUDING DEFAULTS);
 INSERT INTO users (username,display_name,password,role) VALUES
  ('viewer',NULL,'unused','user'),
  ('mishanya','Мишаня','unused','user'),
+ ('coffee','Кофя','unused','user'),
+ ('dad','папа','unused','user'),
+ ('cup','Кофья','unused','user'),
+ ('artist','Василий Соколов','unused','user'),
  ('mishanya_fan',NULL,'unused','user'),
  ('iam_mishanya',NULL,'unused','user'),
  ('other','Mishanya','unused','user'),
  ('pilot','Александр Петров','unused','user'),
- ('mishanya1',NULL,'unused','user'),
- ('mishanya2',NULL,'unused','user'),
- ('mishanya3',NULL,'unused','user');
+ ('mishanya1','Кофя','unused','user'),
+ ('mishanya2','Кофя','unused','user'),
+ ('mishanya3','Кофя','unused','user');
 UPDATE users SET banned_at=now() WHERE username='mishanya1';
 UPDATE users SET promoted_until=now()+interval '1 hour', promotion_bid=100 WHERE username='iam_mishanya';
 INSERT INTO user_blocks (blocker_id,blocked_id)
@@ -78,6 +84,25 @@ SELECT a.id,b.id FROM users a,users b WHERE (a.username,b.username) IN (('viewer
 		want          []string
 	}{
 		{"  Mishanya  ", 20, 0, []string{"mishanya", "other", "mishanya_fan", "iam_mishanya"}},
+		{"миша", 20, 0, []string{"mishanya"}},
+		{"кофя", 20, 0, []string{"coffee", "cup"}},
+		{"кофя", 1, 1, []string{"cup"}},
+		{"Кофя", 1, 0, []string{"coffee"}},
+		{"КОФЯ", 1, 0, []string{"coffee"}},
+		{"ко", 1, 0, []string{"coffee"}},
+		{"@кофя", 20, 0, nil},
+		{"папа", 20, 0, []string{"dad"}},
+		{"Кфоя", 20, 0, []string{"coffee"}},
+		{"Коффя", 20, 0, []string{"coffee", "cup"}},
+		{"кофю", 20, 0, []string{"coffee"}},
+		{"@Кфоя", 20, 0, nil},
+		{"мишня", 20, 0, []string{"mishanya"}},
+		{"Мишаняя", 20, 0, []string{"mishanya"}},
+		{"Соклоов", 20, 0, []string{"artist"}},
+		{"Василий Соклоов", 20, 0, []string{"artist"}},
+		{"Василий Иванов", 20, 0, nil},
+		{"Кфя", 20, 0, nil},
+		{"Кяоф", 20, 0, nil},
 		{" @MISHANYA ", 20, 0, []string{"mishanya", "mishanya_fan", "iam_mishanya"}},
 		{"@mishanya", 1, 1, []string{"mishanya_fan"}},
 		{"mishnya", 1, 0, []string{"mishanya"}},
