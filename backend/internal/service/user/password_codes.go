@@ -81,15 +81,17 @@ func (s *service) ChangePasswordWithCode(ctx context.Context, id uuid.UUID, code
 	if err != nil {
 		return err
 	}
-	// A failed attempt must commit as well. A match consumes the code atomically.
-	matched, err := s.repo.AttemptPasswordCode(ctx, id, s.codeDigest(u, code))
-	if err != nil {
-		return err
-	}
-	if !matched {
-		return errorz.ErrInvalidPasswordCode
-	}
-	hash, err := crypto.GenerateHash(password)
+	hash, err := crypto.GenerateHashAfter(ctx, password, func() error {
+		// A failed attempt must commit as well. A match consumes the code atomically.
+		matched, err := s.repo.AttemptPasswordCode(ctx, id, s.codeDigest(u, code))
+		if err != nil {
+			return err
+		}
+		if !matched {
+			return errorz.ErrInvalidPasswordCode
+		}
+		return nil
+	})
 	if err != nil {
 		return err
 	}

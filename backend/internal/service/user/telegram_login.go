@@ -46,7 +46,7 @@ func (s *service) LoginViaTelegram(ctx context.Context, info *telegram.TelegramU
 		return nil, fmt.Errorf("generate random password: %w", err)
 	}
 
-	hash, err := crypto.GenerateHash(randomPassword)
+	hash, err := crypto.GenerateHash(ctx, randomPassword)
 	if err != nil {
 		return nil, fmt.Errorf("hash password: %w", err)
 	}

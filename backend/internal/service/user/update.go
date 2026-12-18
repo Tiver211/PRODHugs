@@ -82,7 +82,7 @@ func (s *service) UnlinkTelegram(ctx context.Context, userID uuid.UUID, password
 	if u.TelegramID == nil || u.BannedAt != nil {
 		return nil, errorz.ErrWrongPassword
 	}
-	ok, err := crypto.ComparePasswordAndHash(password, u.HashedPassword)
+	ok, err := crypto.ComparePasswordAndHash(ctx, password, u.HashedPassword)
 	if err != nil {
 		return nil, fmt.Errorf("verify password for unlink: %w", err)
 	}
@@ -98,7 +98,7 @@ func (s *service) ChangePassword(ctx context.Context, id uuid.UUID, oldPassword,
 		return err
 	}
 
-	ok, err := crypto.ComparePasswordAndHash(oldPassword, u.HashedPassword)
+	ok, err := crypto.ComparePasswordAndHash(ctx, oldPassword, u.HashedPassword)
 	if err != nil {
 		return fmt.Errorf("failed to compare password: %w", err)
 	}
@@ -106,7 +106,7 @@ func (s *service) ChangePassword(ctx context.Context, id uuid.UUID, oldPassword,
 		return errorz.ErrWrongPassword
 	}
 
-	hash, err := crypto.GenerateHash(newPassword)
+	hash, err := crypto.GenerateHash(ctx, newPassword)
 	if err != nil {
 		return fmt.Errorf("failed to hash new password: %w", err)
 	}

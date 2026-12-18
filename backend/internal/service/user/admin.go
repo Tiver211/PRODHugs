@@ -52,7 +52,7 @@ func (s *service) AdminUpdateGender(ctx context.Context, id uuid.UUID, gender *s
 }
 
 func (s *service) AdminUpdatePassword(ctx context.Context, id uuid.UUID, newPassword string) error {
-	hash, err := crypto.GenerateHash(newPassword)
+	hash, err := crypto.GenerateHash(ctx, newPassword)
 	if err != nil {
 		return fmt.Errorf("failed to hash password: %w", err)
 	}
