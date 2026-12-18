@@ -220,6 +220,7 @@ func New(ctx context.Context, cfg *config.Config, l *slog.Logger) (*App, error) 
 	// Handlers
 	userHandler := userhandler.New(userService, jwtManager, a.cfg.JWT.CookieSecure)
 	userHandler.SetTelegramLoginStore(tgLoginStore, a.cfg.Telegram.BotUsername)
+	userHandler.SetTelegramMiniAppBotToken(a.cfg.Telegram.BotToken)
 	hugHandler := hughandler.New(hugService, userService)
 	adminHandler := adminhandler.New(userService)
 
@@ -462,6 +463,12 @@ func (a *App) initEcho() error {
 				Rate:  rate.Limit(2),
 				Burst: 5,
 				TTL:   5 * time.Minute,
+			},
+			// Telegram Mini App initData exchange: 5 attempts per minute per IP.
+			"/api/v1/auth/telegram/miniapp": {
+				Rate:  rate.Every(12 * time.Second),
+				Burst: 5,
+				TTL:   1 * time.Minute,
 			},
 		}))
 	}

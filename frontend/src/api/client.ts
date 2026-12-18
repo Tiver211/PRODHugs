@@ -151,6 +151,8 @@ export const authApi = {
       { poll_token: pollToken },
       { signal, timeout: 10000 },
     ),
+  loginTelegramMiniApp: (initData: string) =>
+    api.post<{ token: string; user: User }>('/auth/telegram/miniapp', { init_data: initData }),
 }
 
 // Hugs

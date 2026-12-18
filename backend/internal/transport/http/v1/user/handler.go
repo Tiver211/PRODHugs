@@ -2,12 +2,15 @@ package user
 
 import (
 	"context"
+	"errors"
+	"time"
+
+	"go-service-template/internal/errorz"
 	"go-service-template/internal/jwt"
 	"go-service-template/internal/models"
 	userService "go-service-template/internal/service/user"
 	"go-service-template/internal/telegram"
 	v1 "go-service-template/internal/transport/http/v1"
-	"time"
 
 	"github.com/google/uuid"
 )
@@ -16,6 +19,7 @@ type service interface {
 	RequestPasswordCode(context.Context, uuid.UUID) error
 	ChangePasswordWithCode(context.Context, uuid.UUID, string, string) error
 	Login(ctx context.Context, username string, password string) (*models.User, string, string, error)
+	LoginViaTelegram(ctx context.Context, info *telegram.TelegramUserInfo) (*models.User, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*models.User, error)
 	GetByUsername(ctx context.Context, username string) (*models.User, error)
 	UpdateSettings(ctx context.Context, id uuid.UUID, gender *string, displayName *string, tag *string) (*models.User, error)
@@ -41,6 +45,7 @@ type UserHandler struct {
 	cookieSecure bool
 	loginStore   *telegram.LoginStore
 	botUsername  string
+	botToken     string
 }
 
 func New(svc service, jwtManager *jwt.Manager, cookieSecure bool) *UserHandler {
@@ -52,6 +57,53 @@ func New(svc service, jwtManager *jwt.Manager, cookieSecure bool) *UserHandler {
 func (h *UserHandler) SetTelegramLoginStore(store *telegram.LoginStore, botUsername string) {
 	h.loginStore = store
 	h.botUsername = botUsername
+}
+
+// SetTelegramMiniAppBotToken configures server-side verification of Telegram
+// Mini App initData. The token is never exposed to the client.
+func (h *UserHandler) SetTelegramMiniAppBotToken(botToken string) {
+	h.botToken = botToken
+}
+
+// TelegramMiniAppLogin exchanges Telegram's signed Web App initData for the
+// same PRODHugs JWT used by the regular website.
+func (h *UserHandler) TelegramMiniAppLogin(ctx context.Context, req v1.TelegramMiniAppLoginRequestObject) (v1.TelegramMiniAppLoginResponseObject, error) {
+	if h.botToken == "" || req.Body == nil {
+		return v1.TelegramMiniAppLogin401JSONResponse{UnauthorizedJSONResponse: v1.UnauthorizedJSONResponse{
+			Message: "invalid Telegram login", Code: v1.INVALIDCREDENTIALS,
+		}}, nil
+	}
+	info, err := telegram.ValidateMiniAppInitData(req.Body.InitData, h.botToken, time.Now(), 5*time.Minute)
+	if err != nil {
+		return v1.TelegramMiniAppLogin401JSONResponse{UnauthorizedJSONResponse: v1.UnauthorizedJSONResponse{
+			Message: "invalid Telegram login", Code: v1.INVALIDCREDENTIALS,
+		}}, nil
+	}
+	u, err := h.svc.LoginViaTelegram(ctx, info)
+	if err != nil {
+		if errors.Is(err, errorz.ErrUserBanned) {
+			return v1.TelegramMiniAppLogin403JSONResponse{ForbiddenJSONResponse: v1.ForbiddenJSONResponse{
+				Message: "Ваш аккаунт заблокирован", Code: v1.USERBANNED,
+			}}, nil
+		}
+		return nil, err
+	}
+	accessToken, _, err := h.jwtManager.GenerateAccessToken(u.ID, u.Role)
+	if err != nil {
+		return nil, err
+	}
+	refreshToken, jti, expUnix, err := h.jwtManager.GenerateRefreshToken(u.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.svc.SaveRefreshToken(ctx, jti, u.ID, expUnix); err != nil {
+		return nil, err
+	}
+	cookieStr := makeRefreshCookie(refreshToken, h.jwtManager.RefreshTokenDuration(), h.cookieSecure).String()
+	return v1.TelegramMiniAppLogin200JSONResponse{
+		Body:    v1.AuthResponse{User: toV1User(u), Token: accessToken},
+		Headers: v1.TelegramMiniAppLogin200ResponseHeaders{SetCookie: &cookieStr},
+	}, nil
 }
 
 func ptr[T any](v T) *T {
