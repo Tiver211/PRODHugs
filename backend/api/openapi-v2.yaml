@@ -112,7 +112,11 @@ components:
         special_tag: { type: string, nullable: true, x-omitempty: true }
         is_telegram_linked: { type: boolean }
         is_recently_active: { type: boolean }
-        avg_response_time: { type: number, nullable: true, x-omitempty: true }
+        avg_response_time:
+          type: number
+          nullable: true
+          x-omitempty: true
+          description: Median response time in seconds, calculated from the latest 30 completed hugs
         promoted_until: { type: string, format: date-time, nullable: true, x-omitempty: true }
         promotion_message: { type: string, nullable: true, x-omitempty: true }
         promotion_bid: { type: integer }
