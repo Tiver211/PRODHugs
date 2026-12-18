@@ -173,6 +173,7 @@ func New(ctx context.Context, cfg *config.Config, l *slog.Logger) (*App, error) 
 
 	// WebSocket Hub
 	a.hub = ws.NewHub(jwtManager)
+	a.hub.ObservationLimit = cfg.Observation.WS
 	if a.valkey != nil {
 		hugService.ShareCaches(a.valkey)
 	}
@@ -240,6 +241,11 @@ func New(ctx context.Context, cfg *config.Config, l *slog.Logger) (*App, error) 
 		return nil, fmt.Errorf("failed to create OpenAPI validation middleware: %w", err)
 	}
 	apiGroup.Use(oapiValidationMiddleware)
+	var observe echo.MiddlewareFunc
+	if a.valkey != nil {
+		observe = metrics.ObserveRequests(a.jobCtx, a.valkey, cfg.Observation)
+		apiGroup.Use(observe)
+	}
 
 	v1.RegisterHandlers(apiGroup, strictHandler)
 
@@ -251,6 +257,9 @@ func New(ctx context.Context, cfg *config.Config, l *slog.Logger) (*App, error) 
 		return nil, fmt.Errorf("failed to create v2 OpenAPI validation middleware: %w", err)
 	}
 	v2Group.Use(v2ValidationMiddleware)
+	if observe != nil {
+		v2Group.Use(observe)
+	}
 	v2StrictMiddlewares := []v2.StrictMiddlewareFunc{
 		v2.StrictErrorMiddleware,
 	}

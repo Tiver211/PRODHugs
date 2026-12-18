@@ -34,14 +34,15 @@ type wsAuthMessage struct {
 
 // Hub manages WebSocket clients and broadcasts messages
 type Hub struct {
-	db         *redis.Client
-	online     []string
-	changed    chan struct{}
-	done       chan struct{}
-	mu         sync.RWMutex
-	clients    map[*client]struct{}
-	userIndex  map[uuid.UUID]map[*client]struct{} // user -> clients
-	jwtManager *jwt.Manager
+	ObservationLimit int
+	db               *redis.Client
+	online           []string
+	changed          chan struct{}
+	done             chan struct{}
+	mu               sync.RWMutex
+	clients          map[*client]struct{}
+	userIndex        map[uuid.UUID]map[*client]struct{} // user -> clients
+	jwtManager       *jwt.Manager
 }
 
 type client struct {

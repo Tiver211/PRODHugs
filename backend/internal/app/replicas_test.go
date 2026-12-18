@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -37,6 +38,8 @@ func TestReplicas(t *testing.T) {
 		t.Helper()
 		var cfg config.Config
 		cfg.Mode = mode
+		cfg.Observation.Search = 1
+		cfg.Observation.WS = 1
 		cfg.HttpSrv.TrustedProxyCIDR = "127.0.0.1/32"
 		cfg.Postgres.URL = url
 		cfg.Postgres.MaxConns = 5
@@ -137,6 +140,39 @@ func TestReplicas(t *testing.T) {
 	}
 	result := post(sb.URL, "poll", poll, 200)
 	post(sa.URL, "poll", poll, 404)
+	// The same account can exceed a shared rule and still get normal responses.
+	for _, endpoint := range []string{sa.URL + "/api/v1/users/search", sb.URL + "/api/v2/users/search", sa.URL + "/api/v2/users/search"} {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+result["token"].(string))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("observed search returned %d", resp.StatusCode)
+		}
+	}
+	waitMetric := func(expected string) {
+		pattern := regexp.MustCompile(expected)
+		t.Helper()
+		until := time.Now().Add(4 * time.Second)
+		for {
+			rec := httptest.NewRecorder()
+			a.metricsSrv.Handler.ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
+			if pattern.Match(rec.Body.Bytes()) {
+				return
+			}
+			if time.Now().After(until) {
+				t.Fatalf("missing metric %s", expected)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	waitMetric(`prodhugs_shadow_requests_total{result="over",rule="search"} [1-9]`)
 	link, err := telegram.NewLinkStore(a.valkey).GenerateToken(id)
 	if err != nil {
 		t.Fatal(err)
@@ -190,6 +226,7 @@ func TestReplicas(t *testing.T) {
 	second := connect(sb.URL)
 	defer func() { _ = second.Close() }() // Also closed early to test disconnects.
 	read(second, "online_users")
+	waitMetric("prodhugs_shadow_ws_users_over_limit 1")
 	worker.hub.SendToUser(id, "private", nil)
 	read(first, "private")
 	read(second, "private")
@@ -209,6 +246,7 @@ func TestReplicas(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
+	waitMetric("prodhugs_shadow_ws_users_over_limit 0")
 	// A standby must wait for the active PostgreSQL session to release its lock.
 	leader, stop := context.WithCancel(ctx)
 	defer stop()

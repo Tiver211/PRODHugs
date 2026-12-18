@@ -8,16 +8,27 @@ import (
 )
 
 type Config struct {
-	Mode       string `env:"APP_MODE" env-default:"all"`
-	HttpSrv    httpServer
-	MetricsSrv metricsServer
-	Postgres   postgres
-	CORS       cors
-	S3         s3
-	Kafka      kafka
-	Valkey     valkey
-	JWT        jwt
-	Telegram   telegram
+	Observation ObservationLimits
+	Mode        string `env:"APP_MODE" env-default:"all"`
+	HttpSrv     httpServer
+	MetricsSrv  metricsServer
+	Postgres    postgres
+	CORS        cors
+	S3          s3
+	Kafka       kafka
+	Valkey      valkey
+	JWT         jwt
+	Telegram    telegram
+}
+
+// Zero disables an observation. There is deliberately no enforcement mode.
+type ObservationLimits struct {
+	API      int `env:"OBSERVE_API_RPM" env-default:"120"`
+	Search   int `env:"OBSERVE_SEARCH_RPM" env-default:"60"`
+	Suggest  int `env:"OBSERVE_SUGGEST_RPM" env-default:"30"`
+	Recap    int `env:"OBSERVE_RECAP_RPM" env-default:"6"`
+	Settings int `env:"OBSERVE_SETTINGS_RPM" env-default:"10"`
+	WS       int `env:"OBSERVE_WS_CONNECTIONS" env-default:"5"`
 }
 
 type telegram struct {
