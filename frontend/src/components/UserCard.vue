@@ -9,13 +9,17 @@ import PersonAvatar from './PersonAvatar.vue'
 import { Send, Star, Zap, Coins as Coin, Timer as TimerIcon } from 'lucide-vue-next'
 import HugButton from './HugButton.vue'
 import UserTag from './UserTag.vue'
+import SearchMatch from './SearchMatch.vue'
 
 const props = defineProps<{
   user: SearchUser
   isVip?: boolean
+  search?: string
 }>()
 
 const auth = useAuthStore()
+const usernameTerm = computed(() => props.search?.replace(/^@\s*/, '') ?? '')
+const nameTerm = computed(() => (props.search?.startsWith('@') ? '' : usernameTerm.value))
 
 const { now } = useTicker()
 const isMe = computed(() => auth.user?.id === props.user.id)
@@ -57,7 +61,12 @@ const formatResponseTime = (seconds: number) => {
       <PersonAvatar :user="user" class="size-11 text-sm sm:size-12" />
       <div class="min-w-0">
         <div class="flex items-center gap-1.5">
-          <strong class="truncate font-semibold">{{ user.display_name || user.username }}</strong>
+          <strong class="truncate font-semibold">
+            <SearchMatch
+              :text="user.display_name || user.username"
+              :term="user.display_name ? nameTerm : usernameTerm"
+            />
+          </strong>
           <Send
             v-if="user.is_telegram_linked"
             class="size-3.5 shrink-0 text-muted-foreground"
@@ -65,7 +74,9 @@ const formatResponseTime = (seconds: number) => {
           />
         </div>
         <div class="meta text-muted-foreground">
-          <span v-if="user.display_name" class="truncate">@{{ user.username }}</span>
+          <span v-if="user.display_name" class="truncate"
+            >@<SearchMatch :text="user.username" :term="usernameTerm"
+          /></span>
           <span
             v-if="user.avg_response_time != null && user.avg_response_time >= 0"
             class="inline-flex items-center gap-1"
