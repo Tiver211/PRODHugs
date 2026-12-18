@@ -31,7 +31,9 @@ jobs:
     # Originating event must be a PR (workflow_dispatch from the comment bot
     # also lands here because it bubbles up under workflow_run; we'll cope by
     # falling through if the artifact has no PR number).
-    if: ${{ github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'workflow_dispatch' }}
+    if: >-
+      github.event.workflow_run.conclusion != 'cancelled' &&
+      (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'workflow_dispatch')
     steps:
       - uses: actions/checkout@v6
 
@@ -76,8 +78,9 @@ jobs:
               }
               const bodyPath = path.join(dir, 'report.md');
               const numberPath = path.join(dir, 'pr-number.txt');
+              const headPath = path.join(dir, 'head-sha.txt');
               const markerPath = path.join(dir, 'marker.txt');
-              for (const f of [bodyPath, numberPath, markerPath]) {
+              for (const f of [bodyPath, numberPath, markerPath, headPath]) {
                 if (!fs.existsSync(f)) {
                   core.warning(`incomplete artifact at ${dir}: missing ${path.basename(f)}`);
                   return;
@@ -88,6 +91,12 @@ jobs:
               const marker = fs.readFileSync(markerPath, 'utf8').trim();
               if (!Number.isFinite(issueNumber) || issueNumber <= 0) {
                 core.warning(`artifact at ${dir} has invalid pr-number: ${issueNumber}`);
+                return;
+              }
+              const checkedSha = fs.readFileSync(headPath, 'utf8').trim();
+              const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: issueNumber });
+              if (pr.state !== 'open' || pr.head.sha !== checkedSha) {
+                core.info('Skipping report for a closed PR or superseded commit');
                 return;
               }
               await post({ github, core, owner, repo, issueNumber, body, marker });

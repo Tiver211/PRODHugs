@@ -66,6 +66,9 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      - name: Test CI report outcomes
+        run: bash .github/scripts/test-summarize.sh
+
       - name: Resolve PR context
         id: context
         env:
@@ -333,6 +336,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pr-artifact"
           cp "$RUNNER_TEMP/report.md" "$RUNNER_TEMP/pr-artifact/report.md"
           echo "$PR_NUMBER" > "$RUNNER_TEMP/pr-artifact/pr-number.txt"
+          git rev-parse HEAD > "$RUNNER_TEMP/pr-artifact/head-sha.txt"
           echo "backend-pr-checks" > "$RUNNER_TEMP/pr-artifact/marker.txt"
 
       - name: Upload report
@@ -454,6 +458,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pr-artifact"
           cp "$RUNNER_TEMP/report.md" "$RUNNER_TEMP/pr-artifact/report.md"
           echo "$PR_NUMBER" > "$RUNNER_TEMP/pr-artifact/pr-number.txt"
+          git rev-parse HEAD > "$RUNNER_TEMP/pr-artifact/head-sha.txt"
           echo "frontend-pr-checks" > "$RUNNER_TEMP/pr-artifact/marker.txt"
 
       - name: Upload report

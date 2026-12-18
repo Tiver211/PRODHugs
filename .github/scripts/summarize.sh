@@ -346,41 +346,54 @@ case "$target" in
 esac
 
 # ── Aggregate ─────────────────────────────────────────────────────────────
-overall="success"
-failed_count=0
+checked_sha="${HEAD_SHA:-$GITHUB_SHA}"
+total_count=${#checks[@]}
+passed=0
+skipped=0
+cancelled=0
+optional=0
 failed_ids=()
 for c in "${checks[@]}"; do
     IFS='|' read -r _ var _ id <<< "$c"
-    val="${!var:-skipped}"
-    if [ "$val" = "failure" ]; then
-        overall="failure"
-        failed_count=$((failed_count + 1))
-        failed_ids+=("$id")
-    fi
+    case "${!var:-skipped}" in
+        success) passed=$((passed + 1)) ;;
+        failure) failed_ids+=("$id") ;;
+        cancelled) cancelled=$((cancelled + 1)) ;;
+        *)
+            skipped=$((skipped + 1))
+            if [[ "$id" == docker && "${SKIP_DOCKER:-false}" == true && "${!var:-}" == skipped ]]; then
+                optional=1
+            fi
+            ;;
+    esac
 done
 
-if [ "$overall" = "success" ]; then
-    opener_set=opener_pass; closer_set=closer_pass
-elif [ "$failed_count" -eq 1 ]; then
-    opener_set=opener_one;  closer_set=closer_one
-else
+failed_count=${#failed_ids[@]}
+if (( failed_count == 1 )); then
+    opener_set=opener_one; closer_set=closer_one
+elif (( failed_count > 1 )); then
     opener_set=opener_many; closer_set=closer_many
+elif (( passed == total_count )); then
+    opener_set=opener_pass; closer_set=closer_pass
 fi
 
 # ── Render ────────────────────────────────────────────────────────────────
 {
     echo "## CI — $title"
     echo
-    echo "> $(pick_one "$opener_set")"
-    echo
+    if [[ -n "${opener_set:-}" ]]; then
+        echo "> $(pick_one "$opener_set")"
+        echo
+    fi
 
-    total_count=${#checks[@]}
-    if [ "$overall" = "success" ]; then
+    if (( passed == total_count )); then
         echo "**Итог.** Все $total_count $(noun_check "$total_count") прошли — Аврора довольна."
+    elif (( skipped + cancelled > 0 )); then
+        echo "**Итог.** Успешно $passed из $total_count. Ошибок $failed_count, пропущено $skipped, отменено $cancelled."
+        if (( optional )); then
+            echo "Сборка образа отключена для этого запуска."
+        fi
     else
-        # Capitalise the leading verb so it reads as a clean sentence after
-        # "Итог." — bash ${var^} would be cleanest but isn't available on
-        # every shell; sed is portable.
         verb=$(verb_fell "$failed_count" | sed 's/^./\U&/')
         echo "**Итог.** $verb $failed_count $(noun_check "$failed_count") из $total_count. Детали — ниже, читайте внимательно."
     fi
@@ -393,7 +406,7 @@ fi
     esac)"
     {
         echo -n "Триггер: \`$trigger_label\`"
-        echo -n " · Коммит: [\`${GITHUB_SHA:0:7}\`](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA})"
+        echo -n " · Коммит: [\`${checked_sha:0:7}\`](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${checked_sha})"
         echo -n " · [Run #${GITHUB_RUN_NUMBER:-?}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})"
         if [ -n "${JOB_URL:-}" ]; then
             echo -n " · [Job](${JOB_URL})"
@@ -403,7 +416,7 @@ fi
     echo
 
     # ── Quick-fix block ───────────────────────────────────────────────────
-    if [ "$overall" = "failure" ]; then
+    if (( failed_count )); then
         fixes=()
         for id in "${failed_ids[@]}"; do
             cmd="$(fix_command "$id")"
@@ -436,12 +449,10 @@ fi
     echo
 
     # ── Per-failure detail ────────────────────────────────────────────────
-    any_failed=false
     for c in "${checks[@]}"; do
         IFS='|' read -r label var file id <<< "$c"
         val="${!var:-skipped}"
         [ "$val" = "failure" ] || continue
-        any_failed=true
         echo "### $label"
         echo
         hint="$(hint_for "$id")"
@@ -472,14 +483,16 @@ fi
         fi
     done
 
-    if [ "$any_failed" = false ]; then
+    if (( passed == total_count )); then
         echo "_Больше ничего не скажу — всё прошло._"
         echo
     fi
 
     echo "---"
-    echo "_$(pick_one "$closer_set")_"
-    echo
+    if [[ -n "${closer_set:-}" ]]; then
+        echo "_$(pick_one "$closer_set")_"
+        echo
+    fi
 
     # The help footer used to live in a <sub> block, but GitHub doesn't
     # process markdown inside inline HTML tags — so backtick-wrapped
@@ -499,3 +512,9 @@ fi
 } > "$report"
 
 cat "$report" >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+
+# Preserve the report for the always-run upload steps, even on incomplete jobs.
+if (( skipped > optional || cancelled > 0 )); then
+    echo "Required checks did not finish." >&2
+    exit 1
+fi
