@@ -464,10 +464,11 @@ func (a *App) initEcho() error {
 				Burst: 5,
 				TTL:   5 * time.Minute,
 			},
-			// Telegram Mini App initData exchange: 5 attempts per minute per IP.
+			// Each Mini App launch exchanges initData. Allow 10 quick launches
+			// per IP, then replenish one attempt every 6 seconds.
 			"/api/v1/auth/telegram/miniapp": {
-				Rate:  rate.Every(12 * time.Second),
-				Burst: 5,
+				Rate:  rate.Every(6 * time.Second),
+				Burst: 10,
 				TTL:   1 * time.Minute,
 			},
 		}))
