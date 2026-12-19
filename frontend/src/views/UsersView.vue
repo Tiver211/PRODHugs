@@ -83,6 +83,19 @@ const mainListUsers = computed(() => {
   })
 })
 
+// Limit the synchronous work on a new query without changing the API page
+// size, ranking, totals or saved depth when returning to this tab.
+function renderStep() {
+  if (window.matchMedia('(min-width: 1024px)').matches) return PAGE_SIZE
+  return Math.max(10, Math.ceil(window.innerHeight / 75) + 1)
+}
+const renderLimit = ref(renderStep())
+const renderedUsers = computed(() => mainListUsers.value.slice(0, renderLimit.value))
+const hasLocalRows = computed(() => renderLimit.value < mainListUsers.value.length)
+watch(displayedTerm, () => {
+  renderLimit.value = renderStep()
+})
+
 const free = computed(() =>
   Math.max(0, hugsStore.slotInfo.total_slots - hugsStore.outgoingHugs.length),
 )
@@ -212,14 +225,24 @@ async function refreshVIPs() {
 }
 
 async function loadMore() {
-  if (loadingMore.value || !hasMore.value || loading.value) return
+  if (loadingMore.value || loading.value) return
+  if (hasLocalRows.value) {
+    renderLimit.value += renderStep()
+    await nextTick()
+    observeSentinel()
+    return
+  }
+  if (!hasMore.value) return
   const gen = searchGeneration
   loadingMore.value = true
   try {
     const result = await hugsStore.searchUsers(searchTerm.value, PAGE_SIZE, users.value.length)
     if (gen !== searchGeneration) return
+    renderLimit.value = mainListUsers.value.length + renderStep()
     users.value.push(...result)
     hasMore.value = result.length >= PAGE_SIZE
+    await nextTick()
+    observeSentinel()
   } finally {
     if (gen === searchGeneration) {
       loadingMore.value = false
@@ -231,8 +254,8 @@ function observeSentinel() {
   observer?.disconnect()
   if (!active || !sentinel.value) return
   observer = new IntersectionObserver(
-    (entries) => {
-      if (active && entries[0]?.isIntersecting) {
+    (entries, source) => {
+      if (active && source === observer && entries[0]?.isIntersecting) {
         loadMore()
       }
     },
@@ -241,60 +264,89 @@ function observeSentinel() {
   observer.observe(sentinel.value)
 }
 
-// Read the old grid in one pass. Removing a card from flow changes all later positions.
 const grid = ref<{ $el: HTMLElement }>()
-const positions = new WeakMap<Element, { left: number; top: number; width: number }>()
 const moves = new WeakMap<HTMLElement, Animation>()
+type Exit = { row: HTMLElement; box: DOMRect; done: () => void }
+let batch: { previous: Map<HTMLElement, DOMRect>; exits: Exit[] } | undefined
+
+function visibleRows(list: HTMLElement) {
+  const result = new Map<HTMLElement, DOMRect>()
+  const top = window.visualViewport?.offsetTop ?? 0
+  const bottom = top + (window.visualViewport?.height ?? window.innerHeight)
+  for (const row of list.children) {
+    if (!(row instanceof HTMLElement) || row.inert) continue
+    const box = row.getBoundingClientRect()
+    if (box.top >= bottom) break
+    if (box.bottom > top) result.set(row, box)
+  }
+  return result
+}
+
+// Vue's CSS leave transition forces a separate layout for every removed row.
+// Read positions in batches and animate only what fits above the keyboard.
 watch(mainListUsers, async () => {
   const list = grid.value?.$el
+  batch = undefined
   if (!active || !list || !window.matchMedia('(prefers-reduced-motion: no-preference)').matches)
     return
-  const rows = Array.from(list.children).filter(
-    (row): row is HTMLElement => row instanceof HTMLElement && !row.inert,
-  )
-  for (const row of rows) {
-    positions.set(row, { left: row.offsetLeft, top: row.offsetTop, width: row.offsetWidth })
-  }
+  const previous = visibleRows(list)
+  const exits: Exit[] = []
+  batch = { previous, exits }
   await nextTick()
-  if (!list.isConnected) return
-
-  // Keep nearby people in sight. Crossing a column or travelling a screenful
-  // would obscure unrelated profiles, so reveal those rows in place instead.
-  const changes = rows.flatMap((row) => {
-    const old = positions.get(row)
-    if (!old || row.inert || row.parentElement !== list) return []
-    const dy = old.top - row.offsetTop
-    const across = old.left !== row.offsetLeft
-    return dy || across ? [{ row, dy, across }] : []
-  })
-  for (const { row, dy, across } of changes) {
-    const far = across || Math.abs(dy) > 180
-    const from = far ? Math.sign(dy || 1) * 14 : dy
+  if (!active || !list.isConnected || previous !== batch?.previous) {
+    for (const { done } of exits) done()
+    return
+  }
+  batch = undefined
+  const current = visibleRows(list)
+  // Removing the VIP section also changes the grid's origin.
+  const offset = list.getBoundingClientRect()
+  for (const { row, box, done } of exits) {
+    Object.assign(row.style, {
+      left: box.left - offset.left + 'px',
+      top: box.top - offset.top + 'px',
+      width: box.width + 'px',
+    })
+    const exit = row.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-4px)' }], {
+      duration: 105,
+      easing: 'ease-out',
+    })
+    exit.onfinish = exit.oncancel = done
+  }
+  let stagger = 0
+  for (const [row, box] of current) {
+    const old = previous.get(row)
+    const dy = old ? old.top - box.top : 0
+    if (old && old.left === box.left && Math.abs(dy) < 1) continue
+    const nearby = old && old.left === box.left && Math.abs(dy) <= 180
+    const from = nearby ? dy : Math.sign(dy || 1) * 11
     moves.get(row)?.cancel()
     moves.set(
       row,
       row.animate(
         [
-          { transform: 'translateY(' + from + 'px)', opacity: far ? 0 : 1 },
+          { transform: 'translateY(' + from + 'px)', opacity: nearby ? 1 : 0 },
           { transform: 'translateY(0)', opacity: 1 },
         ],
         {
-          duration: far ? 265 : 330,
-          delay: far ? 70 : 35,
-          easing: 'cubic-bezier(.25,.76,.18,1)',
+          duration: nearby ? 285 : 230,
+          delay: nearby ? 20 : 32 + Math.min(stagger++, 5) * 12,
+          easing: 'cubic-bezier(.22,.8,.18,1)',
           fill: 'backwards',
         },
       ),
     )
   }
 })
-function freezeLeavingRow(el: Element) {
-  if (!(el instanceof HTMLElement)) return
+
+function leaveRow(el: Element, done: () => void) {
+  if (!(el instanceof HTMLElement) || !batch) return done()
+  const box = batch.previous.get(el)
+  if (!box) return done()
   el.inert = true
   moves.get(el)?.cancel()
-  const old = positions.get(el)
-  if (old)
-    Object.assign(el.style, { left: old.left + 'px', top: old.top + 'px', width: old.width + 'px' })
+  el.style.position = 'absolute'
+  batch.exits.push({ row: el, box, done })
 }
 
 watch(searchTerm, (term) => {
@@ -461,17 +513,17 @@ onUnmounted(() => {
       </div>
       <TransitionGroup
         ref="grid"
-        name="people"
+        v-memo="[renderedUsers, displayedTerm]"
+        :css="false"
         tag="div"
         class="people-grid grid gap-x-10 lg:grid-cols-2"
-        @before-leave="freezeLeavingRow"
+        @leave="leaveRow"
       >
         <UserCard
-          v-for="(user, i) in mainListUsers"
+          v-for="user in renderedUsers"
           :key="user.id"
           :user="user"
           :search="displayedTerm"
-          :style="{ '--delay': i < 8 ? i * 19 + 'ms' : '0ms' }"
         />
       </TransitionGroup>
       <Transition name="empty">
@@ -493,7 +545,11 @@ onUnmounted(() => {
           <button type="button" class="text-primary py-2" @click="search()">Повторить поиск</button>
         </div>
       </Transition>
-      <div v-if="hasMore && users.length" ref="sentinel" class="flex justify-center py-4">
+      <div
+        v-if="(hasLocalRows || hasMore) && users.length"
+        ref="sentinel"
+        class="flex justify-center py-4"
+      >
         <Loader2 v-if="loadingMore" class="size-5 animate-spin text-muted-foreground" />
       </div>
     </section>
@@ -582,10 +638,6 @@ onUnmounted(() => {
 .people-grid {
   position: relative;
 }
-.people-leave-active {
-  position: absolute;
-  pointer-events: none;
-}
 .people-results {
   position: relative;
 }
@@ -637,24 +689,6 @@ onUnmounted(() => {
       opacity: 0;
       transform: translateX(8px);
     }
-  }
-  .people-enter-active {
-    transition:
-      opacity 210ms ease-out var(--delay),
-      transform 355ms var(--ease-arrive) var(--delay);
-  }
-  .people-enter-from {
-    opacity: 0;
-    transform: translateY(11px);
-  }
-  .people-leave-active {
-    transition:
-      opacity 95ms,
-      transform 125ms ease-in;
-  }
-  .people-leave-to {
-    opacity: 0;
-    transform: translateY(-5px);
   }
   .digit-leave-active {
     display: none;

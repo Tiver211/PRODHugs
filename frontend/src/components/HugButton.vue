@@ -47,6 +47,10 @@ const availableAt = ref(0)
 const intimacy = ref<Pick<IntimacyInfo, 'available_hug_types' | 'bonus_coins'> | null>(null)
 
 // Comment dialog state
+// A people page can contain dozens of buttons. Mount the dialogs and menu
+// content only on first use, then keep them for focus and close transitions.
+const commentMounted = ref(false)
+const menuMounted = ref(false)
 const showCommentDialog = ref(false)
 const commentText = ref('')
 const commentType = ref<HugType>('standard')
@@ -149,6 +153,7 @@ let suggesting = false
 function openCommentDialog() {
   commentType.value = 'standard'
   commentText.value = ''
+  commentMounted.value = true
   showCommentDialog.value = true
 }
 
@@ -265,7 +270,7 @@ function formatTime(seconds: number): string {
         @click="openCommentDialog"
         ><MessageSquare class="size-4"
       /></Button>
-      <DropdownMenu v-else>
+      <DropdownMenu v-else @update:open="menuMounted = true">
         <DropdownMenuTrigger as-child>
           <Button
             :size="size ?? 'default'"
@@ -276,7 +281,7 @@ function formatTime(seconds: number): string {
             <ChevronDown class="size-3.5" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" class="w-56">
+        <DropdownMenuContent v-if="menuMounted" align="end" class="w-56">
           <DropdownMenuItem
             v-for="type in otherTypes"
             :key="type"
@@ -295,7 +300,7 @@ function formatTime(seconds: number): string {
     </div>
 
     <!-- Comment dialog -->
-    <Dialog v-model:open="showCommentDialog">
+    <Dialog v-if="commentMounted" v-model:open="showCommentDialog">
       <DialogContent class="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Объятие с комментарием</DialogTitle>
@@ -352,6 +357,7 @@ function formatTime(seconds: number): string {
     </Dialog>
 
     <SudokuModal
+      v-if="showSudokuModal"
       v-model:open="showSudokuModal"
       :target-id="props.userId"
       @success="handleCaptchaSuccess"
@@ -359,6 +365,7 @@ function formatTime(seconds: number): string {
     />
 
     <CasinoModal
+      v-if="showCasinoModal"
       v-model:open="showCasinoModal"
       @success="handleCaptchaSuccess"
       @failed="handleCaptchaFailed"
