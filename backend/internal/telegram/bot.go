@@ -103,6 +103,11 @@ func (b *Bot) Run(ctx context.Context) {
 	b.logger.Info("telegram bot stopped")
 }
 
+// Enabled reports whether this instance owns a configured Telegram polling
+// client. API replicas can construct the bot for outgoing messages without
+// starting long polling.
+func (b *Bot) Enabled() bool { return b.enabled }
+
 // SendHugSuggestion sends a hug suggestion notification with Accept/Decline buttons.
 func (b *Bot) SendHugSuggestion(ctx context.Context, receiverID uuid.UUID, hugID uuid.UUID, text string) {
 	telegramID, err := b.userRepo.GetTelegramID(ctx, receiverID)

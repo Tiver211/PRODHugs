@@ -41,7 +41,7 @@ export async function refreshAccessToken(): Promise<string | null> {
   return refreshPromise
 }
 
-export async function ensureAccessToken(): Promise<string | null> {
-  if (accessToken.value) return accessToken.value
+export async function ensureAccessToken(forceRefresh = false): Promise<string | null> {
+  if (!forceRefresh && accessToken.value) return accessToken.value
   return refreshAccessToken()
 }
