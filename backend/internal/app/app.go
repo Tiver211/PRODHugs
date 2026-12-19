@@ -143,7 +143,7 @@ func New(ctx context.Context, cfg *config.Config, l *slog.Logger) (*App, error) 
 	dailyRewardRepo := dailyrewardrepo.New(a.dbPool)
 	blockRepoInst := blockrepo.New(a.dbPool)
 	refreshTokenRepo := tokenrepo.New(a.dbPool, a.valkey)
-	// Session checks enabled in the follow-up session-control release.
+	jwtManager.SessionActive = refreshTokenRepo.IsSessionActive
 	intimacyRepoInst := intimacyrepo.New(a.dbPool)
 	announcementRepo := announcementrepo.New(a.dbPool)
 	noteRepo := noterepo.New(a.dbPool)

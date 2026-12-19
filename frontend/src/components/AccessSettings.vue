@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SessionSettings from './SessionSettings.vue'
 import { ref, computed, onUnmounted, watch } from 'vue'
 import { Send, Eye, EyeOff } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
@@ -365,6 +366,7 @@ watch([oldPassword, newPassword, newPasswordConfirm, code], () => {
         }}</Button
       >
     </form>
+    <SessionSettings />
     <div v-if="telegramLinked" class="grid border-t pt-4">
       <button
         v-if="!confirmUnlink"

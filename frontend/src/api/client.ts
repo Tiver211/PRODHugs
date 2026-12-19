@@ -95,7 +95,20 @@ apiV2.interceptors.response.use((response) => response, makeRefreshInterceptor(a
 export default api
 
 // Auth
+export interface AccountSession {
+ id: string
+ current: boolean
+ started_at: string
+ refreshed_at: string
+ expires_at: string
+ device: string
+ login_method: string
+}
+
 export const authApi = {
+  sessions: () => api.get<AccountSession[]>('/auth/sessions'),
+  revokeSession: (id: string) => api.delete('/auth/sessions/' + encodeURIComponent(id)),
+  revokeAllSessions: () => api.delete('/auth/sessions'),
   login: (username: string, password: string) => api.post('/auth/login', { username, password }),
   logout: () => api.post('/auth/logout'),
   me: () => api.get('/users/me'),
