@@ -112,6 +112,23 @@ const router = createRouter({
   ],
 })
 
+// A rolling deploy can leave an already-open tab pointing at a removed Vite
+// chunk. Retry once with the new HTML shell, then let the normal router error
+// surface instead of reloading forever when the network is unavailable.
+const CHUNK_RELOAD_KEY = 'prodhugs:chunk-reload'
+router.onError((error, to) => {
+  const message = String(error)
+  if (!/Loading chunk|Failed to fetch dynamically imported module|Importing a module script failed/i.test(message))
+    throw error
+  if (sessionStorage.getItem(CHUNK_RELOAD_KEY) === '1') throw error
+  sessionStorage.setItem(CHUNK_RELOAD_KEY, '1')
+  const target = router.resolve(to).fullPath
+  window.location.assign(target)
+})
+router.afterEach(() => {
+  sessionStorage.removeItem(CHUNK_RELOAD_KEY)
+})
+
 // Save before the old page is detached and the document height shrinks.
 router.beforeResolve((to, from) => {
   if (to.name !== from.name) rememberTab(from.name, window.scrollY)

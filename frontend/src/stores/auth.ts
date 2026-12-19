@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { authApi, setForceLogoutHandler } from '@/api/client'
-import { accessToken, clearAccessToken, setAccessToken } from '@/lib/token'
+import { accessToken, clearAccessToken, ensureAccessToken, setAccessToken } from '@/lib/token'
 import router from '@/router'
 
 export type Gender = 'male' | 'female'
@@ -32,6 +32,32 @@ export const useAuthStore = defineStore('auth', () => {
   )
   const loading = ref(false)
   const error = ref<string | null>(null)
+
+  // `storage` is delivered only to the other tab. Clear the in-memory token
+  // before adopting a different account so an old bearer cannot be retried
+  // with the new user's local profile.
+  function syncAccount(event: StorageEvent) {
+    if (event.key !== 'user') return
+    if (!event.newValue) {
+      clearAccessToken()
+      user.value = null
+      void router.push('/login')
+      return
+    }
+    try {
+      const next = JSON.parse(event.newValue) as User
+      if (!next?.id) return
+      const changedAccount = user.value?.id !== next.id
+      user.value = next
+      if (changedAccount) {
+        clearAccessToken()
+        void ensureAccessToken()
+      }
+    } catch {
+      // Ignore malformed values written by an interrupted tab.
+    }
+  }
+  window.addEventListener('storage', syncAccount)
 
   const isAuthenticated = computed(() => !!token.value)
 
