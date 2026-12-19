@@ -36,6 +36,9 @@ export const useAdminStore = defineStore('admin', () => {
   const hasMore = ref(true)
   const offset = ref(0)
   const searchQuery = ref('')
+  // Every new search invalidates pages that are still in flight. Keeping this
+  // guard here makes the store safe for callers other than AdminView too.
+  let requestGeneration = 0
 
   async function fetchStats() {
     const res = await adminApi.getStats()
@@ -44,26 +47,31 @@ export const useAdminStore = defineStore('admin', () => {
 
   async function fetchUsers(query?: string) {
     if (query !== undefined) searchQuery.value = query
+    const generation = ++requestGeneration
     loading.value = true
     offset.value = 0
     try {
       const res = await adminApi.getUsers(PAGE_SIZE, 0, searchQuery.value || undefined)
+      if (generation !== requestGeneration) return
       users.value = res.data
       hasMore.value = res.data.length === PAGE_SIZE
       offset.value = res.data.length
     } finally {
-      loading.value = false
+      if (generation === requestGeneration) loading.value = false
     }
   }
 
   async function loadMore() {
     if (loadingMore.value || loading.value || !hasMore.value) return
+    const generation = requestGeneration
+    const requestedOffset = offset.value
     loadingMore.value = true
     try {
-      const res = await adminApi.getUsers(PAGE_SIZE, offset.value, searchQuery.value || undefined)
+      const res = await adminApi.getUsers(PAGE_SIZE, requestedOffset, searchQuery.value || undefined)
+      if (generation !== requestGeneration) return
       users.value.push(...res.data)
       hasMore.value = res.data.length === PAGE_SIZE
-      offset.value += res.data.length
+      offset.value = requestedOffset + res.data.length
     } finally {
       loadingMore.value = false
     }

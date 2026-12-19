@@ -73,8 +73,9 @@ const sentinel = ref<HTMLElement | null>(null)
 let observer: IntersectionObserver | null = null
 
 onMounted(async () => {
+  const generation = searchGeneration
   await Promise.all([admin.fetchStats(), admin.fetchUsers()])
-  loading.value = false
+  if (generation === searchGeneration) loading.value = false
 
   await nextTick()
 
@@ -92,13 +93,28 @@ onMounted(async () => {
 // ── Search ──
 const adminSearchQuery = ref('')
 let searchDebounce: ReturnType<typeof setTimeout> | null = null
+let searchGeneration = 0
+
+function observeSentinel() {
+  if (!observer || !sentinel.value) return
+  observer.unobserve(sentinel.value)
+  observer.observe(sentinel.value)
+}
 
 watch(adminSearchQuery, (q) => {
+  const generation = ++searchGeneration
   if (searchDebounce) clearTimeout(searchDebounce)
   searchDebounce = setTimeout(async () => {
     loading.value = true
-    await admin.fetchUsers(q)
-    loading.value = false
+    try {
+      await admin.fetchUsers(q)
+    } finally {
+      if (generation === searchGeneration) {
+        loading.value = false
+        await nextTick()
+        observeSentinel()
+      }
+    }
   }, 300)
 })
 
