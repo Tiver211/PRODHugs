@@ -174,3 +174,34 @@ func TestInvitationEdit(t *testing.T) {
 		})
 	}
 }
+
+func TestHugNotificationText(t *testing.T) {
+	ctx := t.Context()
+	chatA, chatB := int64(11), int64(22)
+	name := "<b>Тест</b> & имя"
+	comment := "<i>Текст</i> & объятия"
+	users := testUsers{
+		giver:    &models.User{ID: uuid.New(), DisplayName: &name, TelegramID: &chatA},
+		receiver: &models.User{ID: uuid.New(), Username: name, TelegramID: &chatB},
+	}
+	client := New("test")
+	count := 0
+	client.httpClient.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+		count++
+		text := r.FormValue("text")
+		if !strings.Contains(text, "<b>&lt;b&gt;Тест&lt;/b&gt; &amp; имя</b>") {
+			t.Errorf("name was not escaped exactly once: %q", text)
+		}
+		if count == 1 && !strings.Contains(text, "&lt;i&gt;Текст&lt;/i&gt; &amp; объятия") {
+			t.Errorf("comment was not escaped exactly once: %q", text)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
+	})
+	n := NewNotifier(client, nil, users, slog.Default())
+	n.NotifyHugSuggestion(ctx, users.receiver.ID, uuid.New(), users.giver.ID, "standard", &comment)
+	n.NotifyHugDeclined(ctx, users.giver.ID, users.receiver.ID)
+	n.NotifyHugCancelled(ctx, users.receiver.ID, users.giver.ID)
+	if count != 3 {
+		t.Fatalf("got %d notifications", count)
+	}
+}
