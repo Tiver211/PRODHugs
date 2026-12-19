@@ -17,7 +17,7 @@ import (
 const (
 	// How often the server sends a keepalive ping to clients.
 	pingInterval = 20 * time.Second
-	// How long to wait for any data from the client before considering it dead.
+	// How long to wait for a JSON pong before considering it dead.
 	readTimeout  = 60 * time.Second
 	writeTimeout = 10 * time.Second
 )
@@ -73,23 +73,19 @@ func (h *Hub) HandleWS(c echo.Context) error {
 
 		// Require auth as the very first client message to avoid leaking JWT in URL.
 		_ = ws.SetReadDeadline(time.Now().Add(10 * time.Second))
-		authBuf := make([]byte, 4096)
-		n, err := ws.Read(authBuf)
-		if err != nil {
-			return
-		}
+		ws.MaxPayloadBytes = 4096
 
 		var authMsg wsAuthMessage
-		if err := json.Unmarshal(authBuf[:n], &authMsg); err != nil || authMsg.Type != "auth" || authMsg.Token == "" {
+		if err := websocket.JSON.Receive(ws, &authMsg); err != nil || authMsg.Type != "auth" || authMsg.Token == "" {
 			return
 		}
 
-		userID, role, tokenType, _, _, err := h.jwtManager.ParseToken(authMsg.Token)
+		userID, role, tokenType, _, exp, err := h.jwtManager.ParseToken(authMsg.Token)
 		if err != nil || tokenType != "access" {
 			return
 		}
 
-		_ = ws.SetReadDeadline(time.Time{})
+		expires := time.Unix(exp, 0)
 
 		cl := &client{
 			userID: userID,
@@ -121,6 +117,9 @@ func (h *Hub) HandleWS(c echo.Context) error {
 					if !ok {
 						return // channel closed
 					}
+					if !time.Now().Before(expires) {
+						return
+					}
 					if err := writeWS(ws, msg); err != nil {
 						return
 					}
@@ -132,19 +131,9 @@ func (h *Hub) HandleWS(c echo.Context) error {
 			}
 		}()
 
-		// Read pump: keeps the connection alive and detects dead clients via deadline.
-		buf := make([]byte, 4096)
-		for {
-			_ = ws.SetReadDeadline(time.Now().Add(readTimeout))
-			n, err := ws.Read(buf)
-			if err != nil {
-				break
-			}
-			var heartbeat wsHeartbeatMessage
-			if json.Unmarshal(buf[:n], &heartbeat) == nil && heartbeat.Type == "pong" {
-				continue
-			}
-		}
+		// Only application pongs renew liveness. A live socket must still
+		// reauthenticate when its access token expires.
+		readPongs(ws, expires, readTimeout)
 
 		// Unregister BEFORE closing the channel to prevent Broadcast/SendToUser
 		// from sending on a closed channel (which would panic).
@@ -154,6 +143,26 @@ func (h *Hub) HandleWS(c echo.Context) error {
 	}).ServeHTTP(c.Response(), c.Request())
 
 	return nil
+}
+
+func readPongs(ws *websocket.Conn, expires time.Time, timeout time.Duration) {
+	deadline := time.Now().Add(timeout)
+	for {
+		if expires.Before(deadline) {
+			deadline = expires
+		}
+		if !time.Now().Before(deadline) || ws.SetReadDeadline(deadline) != nil {
+			return
+		}
+		var payload []byte
+		if err := websocket.Message.Receive(ws, &payload); err != nil {
+			return
+		}
+		var heartbeat wsHeartbeatMessage
+		if json.Unmarshal(payload, &heartbeat) == nil && heartbeat.Type == "pong" {
+			deadline = time.Now().Add(timeout)
+		}
+	}
 }
 
 func writeWS(ws *websocket.Conn, payload []byte) error {
