@@ -11,6 +11,8 @@ import { useAnnouncementStore } from '@/stores/announcement'
 import { useWebSocket } from '@/composables/useWebSocket'
 import { hugCompletedToast } from '@/lib/utils'
 import { Toaster } from '@/components/ui/sonner'
+import AppTabs from '@/components/AppTabs.vue'
+import { isTab } from '@/lib/tabs'
 import AppHeader from '@/components/AppHeader.vue'
 import AnnouncementBanner from '@/components/AnnouncementBanner.vue'
 
@@ -124,6 +126,11 @@ function setupGlobalWsListeners() {
         hugsStore.fetchBalance()
         hugsStore.triggerCooldownRefresh(data.receiver_id)
       } else if (data.receiver_id === auth.user?.id) {
+        // The invitation may have been accepted in Telegram or a second window.
+        if (hugsStore.inbox.some((item) => item.id === data.id)) {
+          hugsStore.inbox = hugsStore.inbox.filter((item) => item.id !== data.id)
+          hugsStore.inboxCount = hugsStore.inbox.length
+        }
         hugsStore.triggerCooldownRefresh(data.giver_id)
       }
     }),
@@ -150,6 +157,10 @@ function setupGlobalWsListeners() {
 watch(
   () => (auth.isAuthenticated ? auth.user?.id : undefined),
   (id) => {
+    hugsStore.leaderboard = []
+    hugsStore.cooldownRefreshes = {}
+    hugsStore.history = []
+    hugsStore.invalidateTabs()
     announcementStore.reset()
     if (id) void announcementStore.fetchActive()
   },
@@ -201,7 +212,13 @@ onUnmounted(() => {
       <button v-if="route.meta.back" class="back-link" @click="goBack">
         <ArrowLeft :size="17" /> Назад
       </button>
-      <RouterView/>
+      <RouterView v-slot="{ Component }">
+        <AppTabs
+          :key="JSON.stringify([auth.user?.id, hugsStore.tabRevision])"
+          :page="isTab(route.name) ? Component : undefined"
+        />
+        <component v-if="!isTab(route.name)" :is="Component" />
+      </RouterView>
     </main>
   </template>
   <template v-else>

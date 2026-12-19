@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, computed, inject, onDeactivated, onUnmounted, watch, nextTick } from 'vue'
 import { ChevronRight, Loader2, Star, Send } from 'lucide-vue-next'
 import { useHugsStore, type SearchUser } from '@/stores/hugs'
 import { useOnlineStore } from '@/stores/online'
@@ -13,8 +13,16 @@ import UserCard from '@/components/UserCard.vue'
 import PeopleSearch from '@/components/PeopleSearch.vue'
 import PersonAvatar from '@/components/PersonAvatar.vue'
 import PromotionModal from '@/components/PromotionModal.vue'
+import { peoplePageKey, PAGE_SIZE } from '@/lib/peoplePage'
+import { TAB_FRESH_MS } from '@/lib/tabs'
+import { useTabRefresh } from '@/composables/useTabRefresh'
 
-const PAGE_SIZE = 30
+const peoplePage = inject(peoplePageKey)!
+let refreshedAt = 0
+let active = false
+let vipDirty = false
+const backgroundRefresh = ref(false)
+const returned = ref(false)
 
 const hugsStore = useHugsStore()
 const onlineStore = useOnlineStore()
@@ -25,8 +33,8 @@ const query = ref('')
 const searchTerm = computed(() => query.value.trim())
 const displayedTerm = ref('')
 const error = ref(false)
-const initialPage = ref<SearchUser[]>([])
-const users = ref<SearchUser[]>([])
+const initialPage = ref<SearchUser[]>(peoplePage.peek() ?? [])
+const users = ref<SearchUser[]>(initialPage.value.slice())
 const loading = ref(false)
 const loadingVips = ref(false)
 const loadingMore = ref(false)
@@ -133,30 +141,42 @@ let debounceTimer: ReturnType<typeof setTimeout> | null = null
 let searchGeneration = 0
 let observer: IntersectionObserver | null = null
 
-async function search() {
+async function search(background = false) {
   const gen = ++searchGeneration
+  backgroundRefresh.value = background
   loading.value = true
   loadingMore.value = false
   loadingVips.value = true
   error.value = false
   const term = searchTerm.value
   try {
+    // Retain already loaded pages beyond the API's 100-row request limit.
+    const deepList = background && users.value.length > 100
+    const limit = background && !deepList ? Math.max(PAGE_SIZE, users.value.length) : PAGE_SIZE
     const [userList] = await Promise.all([
-      hugsStore.searchUsers(term, PAGE_SIZE, 0),
+      !term && limit === PAGE_SIZE ? peoplePage.read() : hugsStore.searchUsers(term, limit, 0),
       term ? Promise.resolve([]) : hugsStore.fetchVIPs(),
     ])
 
     if (gen !== searchGeneration) return
     displayedTerm.value = term
-    users.value = userList
-    if (!term) initialPage.value = userList.slice()
-    hasMore.value = userList.length >= PAGE_SIZE
+    if (deepList && userList.length === limit) {
+      const fresh = new Map(userList.map((user) => [user.id, user]))
+      users.value = users.value.map((user) => fresh.get(user.id) ?? user)
+    } else {
+      users.value = userList
+      hasMore.value = userList.length >= limit
+    }
+    if (!term) initialPage.value = userList.slice(0, PAGE_SIZE)
+    refreshedAt = Date.now()
   } catch {
     if (gen !== searchGeneration) return
-    displayedTerm.value = term
-    error.value = true
-    users.value = []
-    hasMore.value = false
+    if (!background) {
+      displayedTerm.value = term
+      error.value = true
+      users.value = []
+      hasMore.value = false
+    }
   } finally {
     if (gen === searchGeneration) {
       loading.value = false
@@ -209,10 +229,10 @@ async function loadMore() {
 
 function observeSentinel() {
   observer?.disconnect()
-  if (!sentinel.value) return
+  if (!active || !sentinel.value) return
   observer = new IntersectionObserver(
     (entries) => {
-      if (entries[0]?.isIntersecting) {
+      if (active && entries[0]?.isIntersecting) {
         loadMore()
       }
     },
@@ -227,7 +247,8 @@ const positions = new WeakMap<Element, { left: number; top: number; width: numbe
 const moves = new WeakMap<HTMLElement, Animation>()
 watch(mainListUsers, async () => {
   const list = grid.value?.$el
-  if (!list || !window.matchMedia('(prefers-reduced-motion: no-preference)').matches) return
+  if (!active || !list || !window.matchMedia('(prefers-reduced-motion: no-preference)').matches)
+    return
   const rows = Array.from(list.children).filter(
     (row): row is HTMLElement => row instanceof HTMLElement && !row.inert,
   )
@@ -279,6 +300,7 @@ function freezeLeavingRow(el: Element) {
 watch(searchTerm, (term) => {
   // Invalidate outstanding page and VIP requests during the debounce window.
   searchGeneration++
+  backgroundRefresh.value = false
   loading.value = true
   loadingMore.value = false
   error.value = false
@@ -297,13 +319,32 @@ watch(searchTerm, (term) => {
   debounceTimer = setTimeout(search, 190)
 })
 
-let wsCleanup: (() => void) | null = null
+const wsCleanup = ws.on('vips_updated', () => {
+  if (active) void refreshVIPs()
+  else vipDirty = true
+})
 
-onMounted(() => {
-  search()
-  wsCleanup = ws.on('vips_updated', () => {
-    refreshVIPs()
-  })
+useTabRefresh((force) => {
+  active = true
+  if (force) peoplePage.invalidate()
+  observeSentinel()
+  if (vipDirty) {
+    vipDirty = false
+    void refreshVIPs()
+    return
+  }
+  if (loading.value || loadingMore.value) return
+  if (!refreshedAt || error.value) void search(users.value.length > 0)
+  else if (force || Date.now() - refreshedAt >= TAB_FRESH_MS) {
+    void search(true)
+  }
+})
+
+onDeactivated(() => {
+  active = false
+  returned.value = true
+  promotionOpen.value = false
+  observer?.disconnect()
 })
 
 onUnmounted(() => {
@@ -312,14 +353,14 @@ onUnmounted(() => {
     debounceTimer = null
   }
   observer?.disconnect()
-  wsCleanup?.()
+  wsCleanup()
   // Increment generation so any in-flight search response is discarded.
   searchGeneration++
 })
 </script>
 
 <template>
-  <div class="content-page wide space-y-6">
+  <div class="content-page wide people-page">
     <div class="page-heading flex flex-wrap items-center justify-between gap-2">
       <h1>Люди</h1>
       <Button
@@ -339,7 +380,7 @@ onUnmounted(() => {
       >
     </div>
 
-    <PeopleSearch v-model="query" :busy="loading && !!searchTerm" />
+    <PeopleSearch v-model="query" :busy="loading && !backgroundRefresh && !!searchTerm" />
 
     <div class="people-tools">
       <div class="result-label" role="status" aria-live="polite">
@@ -408,7 +449,7 @@ onUnmounted(() => {
     <!-- ── VIP Slots (Top 3) ── -->
     <div v-if="!displayedTerm && sponsoredUsers.length" class="space-y-2">
       <p class="text-sm font-semibold text-primary">VIP-места</p>
-      <div class="grid gap-x-10 lg:grid-cols-2 motion-list">
+      <div class="grid gap-x-10 lg:grid-cols-2" :class="{ 'motion-list': !returned }">
         <!-- Real promoted users -->
         <UserCard v-for="user in sponsoredUsers" :key="user.id" :user="user" is-vip />
       </div>
@@ -449,7 +490,7 @@ onUnmounted(() => {
         </div>
         <div v-else-if="error" class="no-people" role="alert">
           <p>Не удалось загрузить список.</p>
-          <button type="button" class="text-primary py-2" @click="search">Повторить поиск</button>
+          <button type="button" class="text-primary py-2" @click="search()">Повторить поиск</button>
         </div>
       </Transition>
       <div v-if="hasMore && users.length" ref="sentinel" class="flex justify-center py-4">
@@ -457,11 +498,19 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <PromotionModal v-model:open="promotionOpen" @success="search" />
+    <PromotionModal v-model:open="promotionOpen" @success="refreshVIPs" />
   </div>
 </template>
 
 <style scoped>
+.people-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--panel-gap);
+}
+.page-heading {
+  margin-bottom: 8px;
+}
 .outbox {
   position: relative;
   z-index: 1;
@@ -495,7 +544,6 @@ onUnmounted(() => {
 }
 .people-tools {
   display: grid;
-  margin-top: -8px;
   min-height: 56px;
   align-items: center;
 }
@@ -540,7 +588,6 @@ onUnmounted(() => {
 }
 .people-results {
   position: relative;
-  margin-top: -5px;
 }
 .no-people {
   padding: 36px 0;

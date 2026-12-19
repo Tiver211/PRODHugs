@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch, onDeactivated } from 'vue'
+import { useHugUpdates } from '@/composables/useHugUpdates'
+import { TAB_FRESH_MS } from '@/lib/tabs'
 import { useRoute } from 'vue-router'
 import { ArrowDown, ChevronDown } from 'lucide-vue-next'
 import { useAuthStore } from '@/stores/auth'
@@ -15,32 +17,56 @@ const auth = useAuthStore()
 const hugs = useHugsStore()
 const tabs = ['users', 'pairs'] as const
 type Tab = (typeof tabs)[number]
-const active = ref<Tab>(useRoute().query.tab === 'pairs' ? 'pairs' : 'users')
+const route = useRoute()
+const active = ref<Tab>(route.query.tab === 'pairs' ? 'pairs' : 'users')
+const returned = ref(false)
 const status = reactive<Record<Tab, 'idle' | 'loading' | 'ready' | 'error'>>({
   users: 'idle',
   pairs: 'idle',
 })
 const pairs = ref<IntimacyLeaderboardEntry[]>([])
 const expanded = ref<string>()
+const pending = new Set<Tab>()
+const freshUntil = { users: 0, pairs: 0 }
 async function load(tab: Tab) {
-  if (status[tab] === 'loading' || status[tab] === 'ready') return
-  status[tab] = 'loading'
+  if (pending.has(tab) || Date.now() < freshUntil[tab]) return
+  pending.add(tab)
+  freshUntil[tab] = Date.now() + TAB_FRESH_MS
+  if (status[tab] !== 'ready') status[tab] = 'loading'
   try {
     if (tab === 'users') await hugs.fetchLeaderboard(50, 0)
     else pairs.value = await hugs.getIntimacyLeaderboard(50, 0)
     status[tab] = 'ready'
   } catch {
-    status[tab] = 'error'
+    freshUntil[tab] = 0
+    if (status[tab] !== 'ready') status[tab] = 'error'
+  } finally {
+    pending.delete(tab)
   }
 }
+watch(active, (tab) => {
+  expanded.value = undefined
+  void load(tab)
+})
 watch(
-  active,
+  () => route.query.tab,
   (tab) => {
-    expanded.value = undefined
-    void load(tab)
+    if (route.name === 'leaderboard' && (tab === 'pairs' || tab === 'users')) active.value = tab
   },
-  { immediate: true },
 )
+useHugUpdates(
+  () => true,
+  () => {
+    freshUntil.users = freshUntil.pairs = 0
+  },
+  () => {
+    void load(active.value)
+  },
+)
+onDeactivated(() => {
+  returned.value = true
+  start = undefined
+})
 
 type Row = {
   key: string
@@ -91,7 +117,7 @@ function swipe(e: TouchEvent) {
 </script>
 
 <template>
-  <Tabs v-model="active" class="content-page board">
+  <Tabs v-model="active" class="content-page board" :class="{ returned }">
     <header class="page-heading flex flex-wrap items-center justify-between gap-5">
       <h1>Рейтинг</h1>
       <TabsList
@@ -574,10 +600,10 @@ small {
   .step:first-child {
     --delay: 104ms;
   }
-  .base {
+  .board:not(.returned) .base {
     animation: build-step 460ms cubic-bezier(0.16, 0.76, 0.19, 1) var(--delay) backwards;
   }
-  .base strong {
+  .board:not(.returned) .base strong {
     animation: score 420ms var(--ease-arrive) var(--delay) backwards;
   }
 }

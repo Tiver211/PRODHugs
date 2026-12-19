@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, inject, onDeactivated, onUnmounted, watch } from 'vue'
+import { peoplePageKey } from '@/lib/peoplePage'
+import { TAB_FRESH_MS } from '@/lib/tabs'
+import { useTabRefresh } from '@/composables/useTabRefresh'
+import MotionNumber from '@/components/MotionNumber.vue'
+import { useWebSocket } from '@/composables/useWebSocket'
 import { useTicker } from '@/composables/useTicker'
 import {
   ArrowDownLeft,
@@ -25,6 +30,7 @@ import { RouterLink } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import {
   useHugsStore,
+  type HugFeedItem,
   type DailyRewardResponse,
   type DailyRewardStatus,
   type UserProfile,
@@ -39,8 +45,17 @@ import HugDetailModal from '@/components/HugDetailModal.vue'
 
 const auth = useAuthStore()
 const hugs = useHugsStore()
+const ws = useWebSocket()
+const peoplePage = inject(peoplePageKey)!
+const returned = ref(false)
+let refreshedAt = 0
+let refreshing = false
 
 const profile = ref<UserProfile | null>(null)
+const personalHistory = computed(() => {
+  const id = auth.user?.id
+  return hugs.history.filter((item) => item.giver_id === id || item.receiver_id === id)
+})
 const topStreaks = ref<TopStreakEntry[]>([])
 const dailyResult = ref<DailyRewardResponse | null>(null)
 const dailyStatus = ref<DailyRewardStatus | null>(null)
@@ -101,7 +116,41 @@ function getRankProgress(totalHugs: number) {
   return { progress: Math.min(progress, 100), nextRank: next.name, needed: next.min - totalHugs }
 }
 
-onMounted(async () => {
+// The socket and the local reply can confirm the same invitation in either order.
+const counted = new Set<string>()
+function countCompletion(id: string, side: 'hugs_received' | 'hugs_given') {
+  const p = profile.value
+  if (!p || counted.has(id)) return
+  counted.add(id)
+  p.total_hugs++
+  p[side]++
+  const promoted = rankThresholds.find((r) => r.min === p.total_hugs)
+  if (promoted) p.rank = promoted.name
+}
+const stopCompleted = ws.on<HugFeedItem>('hug_completed', (item) => {
+  const id = auth.user?.id
+  if (!id || (item.giver_id !== id && item.receiver_id !== id)) return
+  if (hugs.history.some((hug) => hug.id === item.id)) return
+  hugs.history.unshift(item)
+  countCompletion(item.id, item.giver_id === id ? 'hugs_given' : 'hugs_received')
+})
+onUnmounted(stopCompleted)
+
+useTabRefresh((force) => {
+  if (refreshing || (!force && Date.now() - refreshedAt < TAB_FRESH_MS)) return
+  refreshing = true
+  if (force) peoplePage.invalidate()
+  void Promise.all([loadDashboard(), loadCandidates()]).finally(() => {
+    refreshing = false
+  })
+})
+
+onDeactivated(() => {
+  returned.value = true
+  showDetail.value = false
+})
+
+async function loadDashboard() {
   const inboxPromise = hugs.fetchInbox()
   const outgoingPromise = hugs.fetchOutgoing()
   // Daily-reward status is fire-and-forget — it updates the button label and
@@ -126,8 +175,8 @@ onMounted(async () => {
   if (unmounted) return
   if (results[0].status === 'fulfilled' && results[0].value) profile.value = results[0].value
   if (results.some((result) => result.status === 'rejected')) {
-    toast.error('Не удалось загрузить часть данных. Обнови страницу.')
-  }
+    if (loading.value) toast.error('Не удалось загрузить часть данных. Обнови страницу.')
+  } else refreshedAt = Date.now()
 
   hugs
     .getTopStreaks()
@@ -137,7 +186,7 @@ onMounted(async () => {
     })
 
   loading.value = false
-})
+}
 
 onUnmounted(() => {
   unmounted = true
@@ -240,9 +289,9 @@ watch(
     }
   },
 )
-onMounted(async () => {
+async function loadCandidates() {
   try {
-    const list: SearchUser[] = await hugs.searchUsers('', 20)
+    const list = (await peoplePage.read()).slice(0, 20)
     if (unmounted) return
     candidates.value = list.filter((p) => p.id !== auth.user?.id)
     await Promise.all(
@@ -255,20 +304,24 @@ onMounted(async () => {
       }),
     )
   } catch {
-    candidates.value = []
+    // A background refresh must not blank existing recommendations.
   } finally {
     checking.value = false
   }
-})
+}
 </script>
 <template>
-  <div class="frame dashboard" :style="{ '--swap-from': direction * 18 + 'px' }">
+  <div
+    class="frame dashboard"
+    :class="{ returned }"
+    :style="{ '--swap-from': direction * 18 + 'px' }"
+  >
     <section class="lead">
       <div class="intro">
         <p class="hello">
           Привет, <b>{{ userName }}</b>
         </p>
-        <h1>Кого сегодня<br />обнимем?</h1>
+        <h1><span>Кого сегодня</span> <span>обнимем?</span></h1>
         <div class="actions">
           <RouterLink class="primary" to="/users"><Search :size="19" />Найти человека</RouterLink>
           <RouterLink v-if="showRecap || featurePerson || firstStreak" class="secondary" to="/feed"
@@ -287,15 +340,18 @@ onMounted(async () => {
         />
         <template v-else-if="featurePerson">
           <p>Можно обнять</p>
-          <RouterLink
-            class="suggested"
-            :key="featurePerson.id"
-            :to="profileLink(featurePerson.username, featurePerson.id)"
-          >
-            <span>{{ featurePerson.display_name || featurePerson.username }}</span><ArrowUpRight
-              :size="22"
-            />
-          </RouterLink>
+          <div class="suggestions">
+            <Transition name="swap">
+              <RouterLink
+                class="suggested"
+                :key="featurePerson.id"
+                :to="profileLink(featurePerson.username, featurePerson.id)"
+              >
+                <span>{{ featurePerson.display_name || featurePerson.username }}</span>
+                <ArrowUpRight :size="22" />
+              </RouterLink>
+            </Transition>
+          </div>
           <div class="flex flex-wrap items-center gap-x-4">
             <HugButton
               :key="featurePerson.id"
@@ -343,16 +399,7 @@ onMounted(async () => {
         >
           <dt>{{ item.label }}</dt>
           <dd :class="{ placeholder: loading }">
-            <span v-if="item.value != null" class="digits">
-              <span class="sr-only">{{ item.value }}</span>
-              <span
-                aria-hidden="true"
-                v-for="(digit, i) in String(item.value)"
-                :key="i + '-' + digit"
-                :style="{ '--digit': i }"
-                >{{ digit }}</span
-              >
-            </span>
+            <MotionNumber v-if="item.value != null" :value="item.value" />
             <small v-else-if="!loading">Нет данных</small>
           </dd>
         </div>
@@ -361,7 +408,15 @@ onMounted(async () => {
         <strong :class="{ placeholder: loading }">{{
           profile?.rank || (loading ? '' : 'Ранг недоступен')
         }}</strong>
-        <progress v-if="profile" :value="rank.progress" max="100" aria-label="Прогресс ранга" />
+        <div
+          v-if="profile"
+          class="progress"
+          role="progressbar"
+          aria-label="Прогресс ранга"
+          :aria-valuenow="Math.round(rank.progress)"
+        >
+          <i :style="{ transform: 'scaleX(' + rank.progress / 100 + ')' }" />
+        </div>
         <small v-if="profile && rank.nextRank"
           >До «{{ rank.nextRank }}» ещё
           {{ plural(rank.needed, 'объятие', 'объятия', 'объятий') }}</small
@@ -406,7 +461,7 @@ onMounted(async () => {
     </section>
     <div class="activity" :class="{ evergreen: !showRecap }">
       <section id="inbox" class="incoming">
-        <InboxSection />
+        <InboxSection @accepted="countCompletion($event, 'hugs_received')" />
         <article v-if="showRecap && person" class="tile meet">
           <div class="title">
             <h2>Кого ещё обнять</h2>
@@ -415,30 +470,35 @@ onMounted(async () => {
               <button aria-label="Дальше" @click="next(1)"><ChevronRight /></button>
             </div>
           </div>
-          <RouterLink
-            :key="person.id"
-            :to="profileLink(person.username, person.id)"
-            class="candidate"
-          >
-            <PersonAvatar :user="person" class="size-10 text-sm" />
-            <b>{{ person.display_name || person.username }}</b><ArrowUpRight :size="20"
-          /></RouterLink>
+          <div class="carousel">
+            <Transition name="swap">
+              <RouterLink
+                :key="person.id"
+                :to="profileLink(person.username, person.id)"
+                class="candidate"
+              >
+                <PersonAvatar :user="person" class="size-10 text-sm" />
+                <b>{{ person.display_name || person.username }}</b>
+              </RouterLink>
+            </Transition>
+            <ArrowUpRight :size="20" />
+          </div>
         </article>
       </section>
       <section class="tile records">
         <div class="title">
           <h2>История обнимашек</h2>
         </div>
-        <div v-if="loading && !hugs.history.length" role="status" aria-label="Загружаем историю">
+        <div v-if="loading && !personalHistory.length" role="status" aria-label="Загружаем историю">
           <div v-for="i in 3" :key="i" class="placeholder my-5 h-5 w-3/4"></div>
         </div>
-        <div v-else-if="!hugs.history.length" class="empty">
+        <div v-else-if="!personalHistory.length" class="empty">
           <img :src="face" width="65" alt="" />
           <p>Здесь появятся твои объятия</p>
           <RouterLink to="/users">Найти друзей <ArrowUpRight :size="16" /></RouterLink>
         </div>
-        <div v-else class="history-list">
-          <div v-for="hug in hugs.history" :key="hug.id" class="row">
+        <TransitionGroup v-else class="history-list" name="record" tag="div">
+          <div v-for="hug in personalHistory" :key="hug.id" class="row">
             <template v-if="hug.giver_id === auth.user?.id"
               ><ArrowUpRight />
               <span
@@ -464,7 +524,7 @@ onMounted(async () => {
               <MessageCircle :size="18" /></button
             ><small>{{ formatDate(hug.created_at) }}</small>
           </div>
-        </div>
+        </TransitionGroup>
       </section>
       <div v-if="otherStreaks.length" class="streaks" aria-label="Активные серии">
         <strong>Серии</strong>
@@ -530,6 +590,9 @@ h1 {
   letter-spacing: -0.05em;
   margin: 15px 0 28px;
 }
+h1 span {
+  display: block;
+}
 .actions {
   gap: 24px;
   font-weight: 600;
@@ -567,7 +630,7 @@ dt {
   grid-template-columns: 1.55fr 1fr 1fr;
   border-block: 1px solid var(--border);
   padding: 26px 0;
-  margin-bottom: 32px;
+  margin-bottom: var(--panel-gap);
 }
 .totals {
   display: grid;
@@ -608,23 +671,18 @@ dd {
   letter-spacing: -0.025em;
   line-height: 1.1;
 }
-progress {
-  width: 100%;
-  height: 4px;
-  appearance: none;
-  border: 0;
-  border-radius: 4px;
+.progress {
+  height: 5px;
   overflow: hidden;
+  border-radius: 6px;
   background: var(--border);
 }
-progress::-webkit-progress-bar {
-  background: var(--border);
-}
-progress::-webkit-progress-value {
+.progress i {
+  display: block;
+  height: 100%;
+  transform-origin: left;
   background: var(--lilac);
-}
-progress::-moz-progress-bar {
-  background: var(--lilac);
+  border-radius: inherit;
 }
 .reward {
   display: grid;
@@ -654,6 +712,10 @@ h2,
   line-height: 1.2;
   font-weight: 620;
   letter-spacing: -0.022em;
+}
+.title h2,
+.incoming :deep([data-slot='card-title']) {
+  line-height: max(24px, 1.2em);
 }
 .title {
   justify-content: space-between;
@@ -735,7 +797,7 @@ h2,
     gap: 12px 24px;
     background: var(--card);
     border-radius: 18px;
-    padding: clamp(18px, 2vw, 26px);
+    padding: var(--panel-inset);
     white-space: normal;
     overflow-wrap: anywhere;
   }
@@ -797,11 +859,12 @@ h2,
 .tile,
 .incoming :deep([data-slot='card']) {
   display: flex;
+  gap: var(--panel-content-gap);
   flex-direction: column;
   min-width: 0;
   background: var(--card);
   border-radius: 18px;
-  padding: clamp(18px, 2vw, 26px);
+  padding: var(--panel-inset);
   box-shadow: none;
 }
 .arrows button,
@@ -823,6 +886,7 @@ h2,
 .row small {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 .row a:hover,
 .secondary:hover,
@@ -858,13 +922,13 @@ h2,
   filter: brightness(0.86);
 }
 .activity {
-  gap: 16px;
+  gap: var(--panel-gap);
   align-items: stretch;
 }
 .incoming {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  gap: var(--panel-gap);
   scroll-margin-top: 16px;
   min-width: 0;
 }
@@ -874,15 +938,36 @@ h2,
 }
 .incoming :deep([data-slot='card-content'] .text-center) {
   text-align: left;
-  padding: 0.6rem 0;
+  padding: 0;
+}
+.carousel,
+.suggestions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+}
+.carousel > svg {
+  grid-area: 1/1;
+  justify-self: end;
+  pointer-events: none;
+}
+.candidate,
+.suggestions .suggested {
+  grid-area: 1/1;
+  min-width: 0;
 }
 .candidate {
   gap: 12px;
-  margin-top: 12px;
+  padding-right: 28px;
 }
-
-.candidate svg {
-  margin-left: auto;
+.candidate > :first-child {
+  flex-shrink: 0;
+}
+.swap-leave-active {
+  pointer-events: none;
+}
+.carousel:hover > svg {
+  color: var(--acid);
 }
 .row + .row {
   border-top: 1px solid var(--border);
@@ -891,6 +976,9 @@ h2,
   color: var(--acid);
 }
 .arrows {
+  /* Keep the tap targets at 40px without making this heading taller. */
+  margin-block: -8px;
+  margin-right: -10px;
   gap: 2px;
 }
 .arrows svg {
@@ -903,8 +991,6 @@ h2,
 .history-list {
   flex: 1;
   min-height: 0;
-  margin-top: 8px;
-  padding-right: 10px;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: #55575d transparent;
@@ -931,8 +1017,11 @@ h2,
 .row {
   padding: 8px 0;
   min-height: 56px;
-
   gap: 10px;
+}
+.row:first-child {
+  min-height: 48px;
+  padding-top: 0;
 }
 .row span {
   flex: 1;
@@ -1026,7 +1115,6 @@ h2,
   .summary {
     padding: 20px 0;
     gap: 20px 14px;
-    margin-bottom: 22px;
   }
   dt,
   small,
@@ -1063,17 +1151,12 @@ h2,
     padding: 8px 0;
     min-height: 52px;
   }
+  .row:first-child {
+    min-height: 44px;
+  }
   .row small {
     font-size: 12px;
-    max-width: 72px;
-    text-align: right;
-  }
-  .history-list {
-    padding-right: 2px;
-  }
-  .activity,
-  .incoming {
-    gap: 12px;
+    flex: 0 0 58px;
   }
 }
 @media (max-width: 360px) {
@@ -1089,19 +1172,98 @@ h2,
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .digits {
-    display: flex;
-    overflow: clip;
+  .dashboard:not(.returned) .hello b,
+  .dashboard:not(.returned) .intro h1 span,
+  .dashboard:not(.returned) .actions,
+  .dashboard:not(.returned) .activity > section {
+    animation: settle 370ms cubic-bezier(0.18, 0.8, 0.24, 1) backwards;
   }
-  .digits > [aria-hidden] {
-    animation: digit-in 480ms var(--ease-arrive) calc(120ms + var(--digit) * 38ms) backwards;
+  .intro h1 span:nth-child(2) {
+    animation-delay: 45ms;
   }
-  .candidate > :first-child,
-  .suggested span {
-    animation: swap-person 420ms cubic-bezier(0.16, 0.83, 0.26, 1) backwards;
+  .actions {
+    animation-delay: 75ms;
+    --rise: 4px;
   }
-  .candidate b {
-    animation: swap-person 365ms var(--ease-arrive) 45ms backwards;
+  .activity > section {
+    animation-delay: 105ms;
+    --rise: 6px;
+  }
+  .activity > .records {
+    animation-delay: 130ms;
+  }
+  @keyframes settle {
+    from {
+      opacity: 0;
+      transform: translateY(var(--rise, 9px));
+    }
+  }
+  .dashboard:not(.returned) .progress i {
+    animation: fill-rank 640ms var(--ease-arrive) backwards;
+  }
+  .progress i {
+    transition: transform 420ms var(--ease-arrive);
+  }
+  @keyframes fill-rank {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  .swap-enter-active {
+    transition:
+      opacity 195ms ease-out 60ms,
+      transform 350ms var(--ease-arrive) 40ms;
+  }
+  .swap-enter-from {
+    opacity: 0;
+    transform: translateX(var(--swap-from));
+  }
+  .swap-leave-active {
+    transition:
+      opacity 115ms ease-in,
+      transform 165ms ease-in;
+  }
+  .swap-leave-to {
+    opacity: 0;
+    transform: translateX(calc(-0.65 * var(--swap-from)));
+  }
+  .swap-enter-active b {
+    animation: follow 380ms var(--ease-arrive) 65ms backwards;
+  }
+  @keyframes follow {
+    from {
+      opacity: 0;
+      translate: var(--swap-from) 0;
+    }
+  }
+  .record-enter-active {
+    transition:
+      opacity 240ms 55ms,
+      transform 380ms var(--ease-arrive) 55ms;
+  }
+  .record-enter-from {
+    opacity: 0;
+    transform: translateY(-9px);
+  }
+  .record-move {
+    transition: transform 350ms var(--ease-arrive);
+  }
+  .record-enter-active > svg {
+    animation: receive 580ms var(--ease-arrive) both;
+  }
+  @keyframes receive {
+    from {
+      color: var(--acid);
+      translate: 4px -4px;
+    }
+    50% {
+      color: var(--acid);
+      translate: 0 0;
+    }
+  }
+  .primary svg {
+    transition: rotate 330ms var(--ease-arrive);
+    transform-origin: 42% 42%;
   }
   .claimed .prize {
     display: block;
@@ -1116,15 +1278,18 @@ h2,
     animation: check-in 380ms var(--ease-settle);
   }
   .secondary svg,
-  .candidate svg,
+  .carousel > svg,
   .arrows svg,
   .reward button svg {
     transition: translate 230ms var(--ease-arrive);
   }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .primary:hover svg {
+    rotate: -19deg;
+  }
   .secondary:hover svg,
-  .candidate:hover svg {
+  .carousel:hover > svg {
     translate: 3px -3px;
   }
   .arrows button:first-child:hover svg {
@@ -1133,17 +1298,6 @@ h2,
   .arrows button:last-child:hover svg,
   .reward button:enabled:hover svg {
     translate: 2px 0;
-  }
-}
-@keyframes digit-in {
-  from {
-    translate: 0 105%;
-  }
-}
-@keyframes swap-person {
-  from {
-    opacity: 0;
-    translate: var(--swap-from) 0;
   }
 }
 .present {

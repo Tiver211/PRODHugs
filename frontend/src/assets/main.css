@@ -49,6 +49,9 @@
   --acid: #e0ff37;
   --lilac: #dcd3ff;
   --radius: 0.875rem;
+  --panel-gap: 16px;
+  --panel-inset: clamp(18px, 2vw, 24px);
+  --panel-content-gap: 12px;
   --background: #101112;
   --foreground: #f6f6f4;
   --card: #1b1c1e;
@@ -86,25 +89,6 @@
   [role='button']:not(:disabled) {
     cursor: pointer;
   }
-}
-
-/* ── Feed animations ── */
-
-/* Yellow highlight glow on new feed items */
-@keyframes feed-highlight {
-  0% {
-    background-color: oklch(0.94 0.21 116 / 12%);
-  }
-  50% {
-    background-color: oklch(0.94 0.21 116 / 8%);
-  }
-  100% {
-    background-color: transparent;
-  }
-}
-
-.feed-new {
-  animation: feed-highlight 1.5s ease-out forwards;
 }
 
 body {

@@ -74,6 +74,7 @@ async function save() {
       gender: gender.value,
     })
     auth.user = data
+    hugs.invalidateTabs()
     localStorage.setItem('user', JSON.stringify(data))
     reset()
     void hugs.fetchBalance()

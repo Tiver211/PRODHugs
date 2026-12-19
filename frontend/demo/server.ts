@@ -91,11 +91,34 @@ function invitations() {
   }))
 }
 
+function publicHug(i: number, ago = 0) {
+  const giver = friends[(i * 7) % friends.length]!
+  const receiver = friends[(i * 7 + 1 + (i % 9)) % friends.length]!
+  return {
+    id: crypto.randomUUID(),
+    giver_id: giver.id,
+    giver_username: giver.username,
+    giver_display_name: giver.display_name,
+    giver_gender: giver.gender,
+    receiver_id: receiver.id,
+    receiver_username: receiver.username,
+    receiver_display_name: receiver.display_name,
+    created_at: new Date(Date.now() - ago).toISOString(),
+    hug_type: ['warm', 'standard', 'standard', 'bear', 'soul'][i % 5],
+    has_comment: false,
+  }
+}
+
 function createSession() {
   return {
     me: { ...viewer },
     inbox: invitations(),
     history: [...initialHistory],
+    publicFeed: Array.from({ length: 75 }, (_, i) =>
+      publicHug(i, (2 + i * 25 + Math.round(86 * Math.sin(i / 3.8))) * 60000),
+    ),
+    feedOpenedAt: 0,
+    liveCount: 0,
     claimed: false,
     codeActive: false,
     slots: 2,
@@ -367,19 +390,33 @@ async function api(path: string, url: URL, req: Request, state: ReturnType<typeo
       )
     }
     case '/users/vips':
-
-    case '/intimacy/connections':
       return json([])
+    case '/intimacy/connections':
+      return json(
+        friends
+          .filter((user) => user.mutual_total && !blocked.has(user.id))
+          .map((user) => ({
+            user_id: user.id,
+            username: user.username,
+            display_name: user.display_name,
+            intimacy: intimacy(user.id),
+          })),
+      )
     case '/hugs/activity': {
       const hour = new Date()
       hour.setMinutes(0, 0, 0)
+      const events = [...history, ...state.publicFeed]
       return json(
-        [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 7, 0, 0, 0, 2, 0, 4, 5].map(
-          (count, i) => ({
-            timestamp: new Date(hour.getTime() - (23 - i) * 3600000).toISOString(),
-            count,
-          }),
-        ),
+        Array.from({ length: 24 }, (_, i) => {
+          const start = hour.getTime() - (23 - i) * 3600000
+          return {
+            timestamp: new Date(start).toISOString(),
+            count: events.filter((h) => {
+              const at = Date.parse(h.created_at)
+              return at >= start && at < start + 3600000
+            }).length,
+          }
+        }),
       )
     }
     case '/hugs/inbox':
@@ -404,8 +441,19 @@ async function api(path: string, url: URL, req: Request, state: ReturnType<typeo
       return json({ hugs: [...outgoing.values()], slots: slots() })
     case '/hugs/history':
       return json(history)
-    case '/hugs/feed':
-      return json(history.slice(Number(url.searchParams.get('offset'))))
+    case '/hugs/feed': {
+      const offset = Number(url.searchParams.get('offset')) || 0
+      const limit = Number(url.searchParams.get('limit')) || 50
+      if (!offset) state.feedOpenedAt = Date.now()
+      const completed = history.map(({ accepted_at, ...hug }) => ({
+        ...hug,
+        created_at: accepted_at,
+      }))
+      const feed = [...completed, ...state.publicFeed].sort(
+        (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
+      )
+      return json(feed.slice(offset, offset + limit))
+    }
     case '/intimacy/leaderboard':
       return json(
         [
@@ -480,9 +528,10 @@ Bun.serve({
   async fetch(req, server) {
     const url = new URL(req.url)
     const path = url.pathname
-    if (path === '/api/v1/ws' && server.upgrade(req)) return
+    const key = req.headers.get('cookie')?.match(/(?:^|; *)prodhugs_motion_demo=([a-f0-9-]+)/)?.[1]
+    if (path === '/api/v1/ws' && key && sessions.has(key) && server.upgrade(req, { data: { key } }))
+      return
     if (path.startsWith('/api/')) {
-      const key = req.headers.get('cookie')?.match(/(?:^|; *)prodhugs_demo=([a-f0-9-]+)/)?.[1]
       const current = key && sessions.get(key)
       const session = current || createSession()
       const response = await api(path.replace(/^\/api\/v[12]/, ''), url, req, session)
@@ -492,7 +541,7 @@ Bun.serve({
         sessions.set(token, session)
         response.headers.set(
           'Set-Cookie',
-          'prodhugs_demo=' + token + '; Path=/api; HttpOnly; SameSite=Strict',
+          'prodhugs_motion_demo=' + token + '; Path=/api; HttpOnly; SameSite=Strict',
         )
       }
       response.headers.set('Cache-Control', 'no-store')
@@ -505,6 +554,21 @@ Bun.serve({
     return new Response(file, { headers: { 'Cache-Control': 'no-store' } })
   },
   websocket: {
+    data: {} as { key: string; timer?: ReturnType<typeof setInterval> },
+    open(ws) {
+      // Only the demo emits synthetic events, for two minutes after opening the feed.
+      ws.data.timer = setInterval(() => {
+        const state = sessions.get(ws.data.key)
+        if (!state || Date.now() - state.feedOpenedAt > 120000) return
+        const data = publicHug(++state.liveCount)
+        state.publicFeed.unshift(data)
+        state.publicFeed.length = Math.min(150, state.publicFeed.length)
+        ws.send(JSON.stringify({ type: 'hug_completed', data }))
+      }, 6500)
+    },
+    close(ws) {
+      clearInterval(ws.data.timer)
+    },
     message(ws) {
       ws.send(JSON.stringify({ type: 'online_users', data: { user_ids: [me.id, friends[0]!.id] } }))
     },

@@ -265,6 +265,11 @@ export interface PairStreakResponse {
 }
 
 export const useHugsStore = defineStore('hugs', () => {
+  const tabRevision = ref(0)
+  function invalidateTabs() {
+    vips.value = []
+    tabRevision.value++
+  }
   const balance = ref<Balance | null>(null)
   const feed = ref<HugFeedItem[]>([])
   const leaderboard = ref<LeaderboardEntry[]>([])
@@ -332,9 +337,9 @@ export const useHugsStore = defineStore('hugs', () => {
     const res = await hugsApi.accept(hugId)
     // Remove from inbox
     inbox.value = inbox.value.filter((h) => h.id !== hugId)
-    inboxCount.value = Math.max(0, inboxCount.value - 1)
+    inboxCount.value = inbox.value.length
     // Prepend to history immediately so the user sees the hug right away
-    if (inboxItem) {
+    if (inboxItem && !history.value.some((item) => item.id === hugId)) {
       const auth = useAuthStore()
       const historyItem: HugFeedItem = {
         id: hugId,
@@ -372,14 +377,18 @@ export const useHugsStore = defineStore('hugs', () => {
   }
 
   async function fetchInbox() {
+    const revision = tabRevision.value
     const res = await hugsApi.getInbox()
+    if (revision !== tabRevision.value) return []
     inbox.value = res.data || []
     inboxCount.value = inbox.value.length
     return inbox.value
   }
 
   async function fetchOutgoing() {
+    const revision = tabRevision.value
     const res = await hugsApi.getOutgoing()
+    if (revision !== tabRevision.value) return []
     outgoingHugs.value = res.data?.hugs || []
     if (res.data?.slots) {
       slotInfo.value = res.data.slots
@@ -429,9 +438,11 @@ export const useHugsStore = defineStore('hugs', () => {
   }
 
   async function fetchLeaderboard(limit = 20, offset = 0) {
+    const revision = tabRevision.value
     leaderboardLoading.value = true
     try {
       const res = await leaderboardApi.get(limit, offset)
+      if (revision !== tabRevision.value) return
       leaderboard.value = res.data || []
     } finally {
       leaderboardLoading.value = false
@@ -444,7 +455,9 @@ export const useHugsStore = defineStore('hugs', () => {
   }
 
   async function getHugHistory() {
+    const revision = tabRevision.value
     const res = await hugsApi.getHistory()
+    if (revision !== tabRevision.value) return []
     history.value = res.data || []
     return history.value
   }
@@ -462,8 +475,10 @@ export const useHugsStore = defineStore('hugs', () => {
   }
 
   async function fetchVIPs() {
+    const revision = tabRevision.value
     const requestedAt = Date.now()
     const res = await usersApi.getVIPs()
+    if (revision !== tabRevision.value) return []
     vips.value = prepareUsers(res.data || [], requestedAt)
     return vips.value
   }
@@ -510,10 +525,12 @@ export const useHugsStore = defineStore('hugs', () => {
 
   async function blockUser(userId: string) {
     await usersApi.blockUser(userId)
+    invalidateTabs()
   }
 
   async function unblockUser(userId: string) {
     await usersApi.unblockUser(userId)
+    invalidateTabs()
   }
 
   async function getBlockedUsers(): Promise<BlockedUser[]> {
@@ -550,6 +567,8 @@ export const useHugsStore = defineStore('hugs', () => {
   }
 
   return {
+    tabRevision,
+    invalidateTabs,
     balance,
     feed,
     leaderboard,

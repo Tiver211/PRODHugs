@@ -6,10 +6,11 @@ import { hugSuggestionPhrase } from '@/lib/utils'
 import { profileLink } from '@/lib/profileLink'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import PersonAvatar from '@/components/PersonAvatar.vue'
+import MotionNumber from '@/components/MotionNumber.vue'
 import LottiPair from '@/components/LottiPair.vue'
 
+const emit = defineEmits<{ accepted: [id: string] }>()
 const hugsStore = useHugsStore()
 const acceptingId = ref<string | null>(null)
 const decliningId = ref<string | null>(null)
@@ -28,16 +29,13 @@ function relativeTime(dateStr: string): string {
   })
 }
 
-function initials(username: string): string {
-  return username.slice(0, 2).toUpperCase()
-}
-
 async function accept(item: (typeof inbox.value)[number]) {
   if (acceptingId.value || decliningId.value) return
   acceptingId.value = item.id
 
   try {
     await hugsStore.acceptHug(item.id)
+    emit('accepted', item.id)
     toast.success(`Обнимашка с ${item.giver_display_name || item.giver_username} принята!`)
   } catch (e: unknown) {
     const err = e as { response?: { data?: { code?: string; message?: string } } }
@@ -80,13 +78,7 @@ function beforeLeave(el: Element) {
     <CardHeader>
       <CardTitle class="flex items-center gap-2 text-base">
         Предложения обняться
-        <Badge
-          v-if="count > 0"
-          variant="secondary"
-          class="bg-prod-yellow/15 text-prod-yellow border-prod-yellow/20"
-        >
-          {{ count }}
-        </Badge>
+        <MotionNumber v-if="count" :value="count" class="count" />
       </CardTitle>
     </CardHeader>
     <CardContent>
@@ -100,41 +92,33 @@ function beforeLeave(el: Element) {
           :data-invitation="item.id"
         >
           <div class="clip">
-            <div class="invite rounded-2xl border">
-              <div class="body flex flex-wrap items-center gap-3 p-3">
-                <Avatar class="size-9 shrink-0">
-                  <AvatarFallback class="text-xs">
-                    {{ initials(item.giver_display_name || item.giver_username) }}
-                  </AvatarFallback>
-                </Avatar>
-                <div class="min-w-0 flex-1 basis-32 wrap-anywhere">
-                  <div class="text-sm">
-                    <RouterLink
-                      :to="profileLink(item.giver_username, item.giver_id)"
-                      class="font-medium hover:underline"
-                    >
-                      {{ item.giver_display_name || item.giver_username }}
-                    </RouterLink>
-                    <span class="text-muted-foreground">
-                      {{ ' ' + hugSuggestionPhrase(item.hug_type) }}
-                    </span>
-                  </div>
-                  <p
-                    v-if="item.comment"
-                    class="mt-1 max-h-20 overflow-y-auto rounded bg-muted/50 px-2 py-1 text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap [overflow-wrap:anywhere]"
-                  >
-                    {{ item.comment }}
-                  </p>
-                  <span class="text-[10px] text-muted-foreground">
-                    {{ relativeTime(item.created_at) }}
-                  </span>
+            <div class="invite">
+              <div class="body">
+                <PersonAvatar
+                  class="size-10 text-sm"
+                  :user="{
+                    id: item.giver_id,
+                    username: item.giver_username,
+                    display_name: item.giver_display_name,
+                  }"
+                />
+                <div class="message">
+                  <RouterLink :to="profileLink(item.giver_username, item.giver_id)">
+                    {{ item.giver_display_name || item.giver_username }}
+                  </RouterLink>
+                  {{ ' ' + hugSuggestionPhrase(item.hug_type) }}
+                  <p v-if="item.comment">{{ item.comment }}</p>
                 </div>
-                <div class="ml-auto flex shrink-0 gap-1.5">
+                <time :datetime="item.created_at">{{ relativeTime(item.created_at) }}</time>
+                <div
+                  class="respond"
+                  :aria-busy="acceptingId === item.id || decliningId === item.id"
+                >
                   <Button
                     variant="yellow"
                     size="sm"
-                    class="min-h-9 rounded-xl"
-                    :disabled="acceptingId === item.id"
+                    class="min-h-10 rounded-xl px-4"
+                    :disabled="!!acceptingId || !!decliningId"
                     @click="accept(item)"
                   >
                     Обняться
@@ -142,8 +126,8 @@ function beforeLeave(el: Element) {
                   <Button
                     variant="ghost"
                     size="sm"
-                    class="min-h-9 rounded-xl"
-                    :disabled="decliningId === item.id"
+                    class="min-h-10 rounded-xl"
+                    :disabled="!!acceptingId || !!decliningId"
                     @click="decline(item)"
                   >
                     Отклонить
@@ -170,16 +154,92 @@ function beforeLeave(el: Element) {
   grid-template-rows: 1fr;
   min-width: 0;
 }
-.slot.highlighted .invite {
-  border-color: var(--lilac);
+.count {
+  font-size: 0.9em;
+  color: var(--acid);
 }
+.body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 14px 0;
+}
+.message {
+  align-self: center;
+  font-size: 15px;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.message a {
+  color: var(--foreground);
+  font-weight: 620;
+  transition: color 160ms;
+}
+.message a:hover,
+.highlighted .message a {
+  color: var(--acid);
+}
+.message p {
+  margin-top: 8px;
+  border-left: 2px solid var(--lilac);
+  padding-left: 10px;
+  color: var(--foreground);
+  font-size: 14px;
+  white-space: pre-wrap;
+  max-height: 6em;
+  overflow: auto;
+}
+time {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  padding-top: 2px;
+}
+.respond {
+  display: flex;
+  gap: 6px;
+  grid-column: 2/-1;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.respond button:last-child {
+  color: var(--muted-foreground);
+}
+.slot + .slot:not(.empty) .invite {
+  border-top: 1px solid var(--border);
+}
+.slot:first-child .body {
+  padding-top: 4px;
+}
+.slot:last-child .body {
+  padding-bottom: 2px;
+}
+@media (max-width: 520px) {
+  .body {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 9px 12px;
+  }
+  time {
+    grid-area: 2/2;
+    padding: 0;
+  }
+  .respond {
+    grid-column: 2;
+  }
+}
+@media (max-width: 375px) {
+  .respond {
+    grid-column: 1/-1;
+  }
+}
+
 .clip {
   min-height: 0;
   overflow: clip;
 }
 .invite {
   position: relative;
-  margin: 4px 0;
+  padding: 2px;
   overflow: hidden;
 }
 .celebrate {
@@ -206,7 +266,15 @@ function beforeLeave(el: Element) {
     transition: transform 300ms var(--ease-arrive);
   }
   .inbox-leave-to:not(.accepted) .invite {
-    transform: translateX(-12px) rotate(-1deg);
+    transform: translateX(-8px);
+  }
+  .inbox-enter-active .body {
+    animation: read-in 390ms var(--ease-arrive) both;
+  }
+  @keyframes read-in {
+    from {
+      transform: translateY(-8px);
+    }
   }
   .accepted.inbox-leave-active {
     transition-delay: 580ms, 560ms;
