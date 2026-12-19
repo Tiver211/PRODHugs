@@ -92,7 +92,7 @@ func (s *LoginStore) CreateSession() (botToken string, pollToken string, err err
 	return botToken, pollToken, nil
 }
 
-// ConsumeBotToken is called by the bot when it receives /start login_{botToken}.
+// ConsumeBotToken is called by the bot after explicit confirmation or cancellation.
 // Returns the pollToken if valid and not expired. One-shot: removes from botIndex.
 func (s *LoginStore) ConsumeBotToken(botToken string) (pollToken string, ok bool) {
 	if s.db != nil {

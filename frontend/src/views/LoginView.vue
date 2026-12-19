@@ -73,7 +73,7 @@ async function handleLogin() {
         <template v-if="telegramPolling">
           <h2 id="entry-heading">Вход через Telegram</h2>
           <p role="status">
-            Нажми «Запустить» в чате с ботом и вернись сюда. Вход завершится автоматически.
+            Нажми «Запустить», затем «Подтвердить вход» в чате с ботом и вернись сюда.
           </p>
           <Button as-child class="w-full" variant="yellow">
             <a :href="botUrl" target="_blank" rel="noopener noreferrer"><Send />Открыть Telegram</a>
