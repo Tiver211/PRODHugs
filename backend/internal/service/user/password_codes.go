@@ -102,5 +102,5 @@ func (s *service) ChangePasswordWithCode(ctx context.Context, id uuid.UUID, code
 	if !changed {
 		return errorz.ErrInvalidPasswordCode
 	}
-	return nil
+	return s.RevokeAllUserRefreshTokens(ctx, id)
 }

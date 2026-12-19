@@ -1031,6 +1031,12 @@ paths:
       summary: Logout and clear refresh token cookie
       operationId: logout
       description: Clears the HttpOnly refresh_token cookie.
+      parameters:
+        - in: cookie
+          name: refresh_token
+          required: false
+          schema:
+            type: string
       responses:
         '200':
           description: Logged out successfully
