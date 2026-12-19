@@ -50,6 +50,9 @@ func (h *HugHandler) SuggestHug(ctx context.Context, req v1.SuggestHugRequestObj
 	}
 
 	hugResult, receiver, err := h.svc.SuggestHug(ctx, giverID, receiverID, hugType, comment, captchaToken)
+	if err == errorz.ErrCaptchaCooldown {
+		return v1.SuggestHug429JSONResponse{TooManyRequestsJSONResponse: v1.TooManyRequestsJSONResponse{Code: v1.COOLDOWNACTIVE, Message: "Captcha cooldown active"}}, nil
+	}
 	if err != nil {
 		if errors.Is(err, errorz.ErrHugTypeLocked) {
 			return v1.SuggestHug409JSONResponse{

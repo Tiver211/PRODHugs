@@ -70,6 +70,12 @@ func (h *UserHandler) GetCasinoCaptcha(ctx context.Context, req v1.GetCasinoCapt
 	userID := ctx.Value(middleware.UserIDContextKey).(uuid.UUID)
 
 	captchaID, expiresAt, err := h.svc.GenerateCasinoCaptcha(ctx, userID)
+	if err == errorz.ErrCaptchaCooldown {
+		return v1.GetCasinoCaptcha429JSONResponse{TooManyRequestsJSONResponse: v1.TooManyRequestsJSONResponse{Code: v1.COOLDOWNACTIVE, Message: "Captcha cooldown active"}}, nil
+	}
+	if err == errorz.ErrCaptchaForbidden {
+		return v1.GetCasinoCaptcha403JSONResponse{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -84,6 +90,9 @@ func (h *UserHandler) SpinCasino(ctx context.Context, req v1.SpinCasinoRequestOb
 	userID := ctx.Value(middleware.UserIDContextKey).(uuid.UUID)
 
 	res, err := h.svc.SpinCasino(ctx, req.Id, userID)
+	if err == errorz.ErrCaptchaCooldown {
+		return v1.SpinCasino429JSONResponse{TooManyRequestsJSONResponse: v1.TooManyRequestsJSONResponse{Code: v1.COOLDOWNACTIVE, Message: "Captcha cooldown active"}}, nil
+	}
 	if err != nil {
 		if err == errorz.ErrCaptchaNotFound {
 			return v1.SpinCasino404JSONResponse{}, nil

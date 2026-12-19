@@ -2890,6 +2890,8 @@ paths:
       security:
         - BearerAuth: ["user", "admin"]
       responses:
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '200':
           description: A new Casino session
           content:
@@ -2915,6 +2917,8 @@ paths:
             type: string
             format: uuid
       responses:
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '200':
           description: Spin result
           content:

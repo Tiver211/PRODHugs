@@ -93,6 +93,13 @@ func (s *service) VerifySudokuCell(ctx context.Context, captchaID uuid.UUID, use
 }
 
 func (s *service) CompleteSudoku(ctx context.Context, captchaID uuid.UUID, userID uuid.UUID) (string, error) {
+	u, err := s.repo.GetByID(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	if u.CaptchaType != "sudoku" {
+		return "", errorz.ErrCaptchaForbidden
+	}
 	captcha, err := s.repo.GetSudokuCaptcha(ctx, captchaID)
 	if err != nil {
 		return "", errorz.ErrCaptchaNotFound
@@ -120,14 +127,34 @@ func (s *service) CompleteSudoku(ctx context.Context, captchaID uuid.UUID, userI
 }
 
 func (s *service) GenerateCasinoCaptcha(ctx context.Context, userID uuid.UUID) (uuid.UUID, time.Time, error) {
-	expiresAt := time.Now().Add(10 * time.Minute)
+	var id uuid.UUID
+	var expires time.Time
+	err := s.withCasino(ctx, userID, func(tx context.Context) error {
+		c, err := s.repo.CreateCasinoCaptcha(tx, userID, time.Now().Add(10*time.Minute))
+		if err != nil {
+			return err
+		}
+		id, expires = c.ID, c.ExpiresAt.Time
+		return nil
+	})
+	return id, expires, err
+}
 
-	captcha, err := s.repo.CreateCasinoCaptcha(ctx, userID, expiresAt)
-	if err != nil {
-		return uuid.Nil, time.Time{}, fmt.Errorf("failed to create casino captcha: %w", err)
-	}
-
-	return captcha.ID, captcha.ExpiresAt.Time, nil
+// Serialize attempts across sessions and replicas until the penalty is committed.
+func (s *service) withCasino(ctx context.Context, userID uuid.UUID, fn func(context.Context) error) error {
+	return s.tx.RunInTx(ctx, func(tx context.Context) error {
+		u, err := s.repo.LockForUpdate(tx, userID)
+		if err != nil {
+			return err
+		}
+		if u.CaptchaType != "casino" {
+			return errorz.ErrCaptchaForbidden
+		}
+		if until := u.CaptchaCooldownUntil; until != nil && until.After(time.Now()) {
+			return errorz.ErrCaptchaCooldown
+		}
+		return fn(tx)
+	})
 }
 
 type CasinoSpinResult struct {
@@ -137,6 +164,19 @@ type CasinoSpinResult struct {
 }
 
 func (s *service) SpinCasino(ctx context.Context, captchaID uuid.UUID, userID uuid.UUID) (*CasinoSpinResult, error) {
+	var result *CasinoSpinResult
+	err := s.withCasino(ctx, userID, func(tx context.Context) error {
+		var err error
+		result, err = s.spinCasinoLocked(tx, captchaID, userID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (s *service) spinCasinoLocked(ctx context.Context, captchaID, userID uuid.UUID) (*CasinoSpinResult, error) {
 	captcha, err := s.repo.GetCasinoCaptcha(ctx, captchaID)
 	if err != nil {
 		return nil, errorz.ErrCaptchaNotFound
@@ -176,8 +216,12 @@ func (s *service) SpinCasino(ctx context.Context, captchaID uuid.UUID, userID uu
 
 	// Loss: 10 minutes cooldown
 	cooldownUntil := time.Now().Add(10 * time.Minute)
-	_ = s.repo.SetCaptchaCooldown(ctx, userID, cooldownUntil)
-	_ = s.repo.DeleteCasinoCaptcha(ctx, captchaID)
+	if err := s.repo.SetCaptchaCooldown(ctx, userID, cooldownUntil); err != nil {
+		return nil, err
+	}
+	if err := s.repo.DeleteCasinoCaptcha(ctx, captchaID); err != nil {
+		return nil, err
+	}
 
 	return &CasinoSpinResult{
 		Win:           false,
