@@ -111,7 +111,10 @@ func (s *service) ChangePassword(ctx context.Context, id uuid.UUID, oldPassword,
 		return fmt.Errorf("failed to hash new password: %w", err)
 	}
 
-	return s.repo.UpdatePassword(ctx, id, hash)
+	if err := s.repo.UpdatePassword(ctx, id, hash); err != nil {
+		return err
+	}
+	return s.RevokeAllUserRefreshTokens(ctx, id)
 }
 
 func (s *service) SaveRefreshToken(ctx context.Context, jti string, userID uuid.UUID, expiresAtUnix int64) error {
@@ -123,21 +126,33 @@ func (s *service) IsRefreshTokenActive(ctx context.Context, jti string) (bool, e
 }
 
 func (s *service) RevokeRefreshToken(ctx context.Context, jti string) error {
+	if s.refreshTokenRepo == nil {
+		return nil
+	}
 	return s.refreshTokenRepo.RevokeRefreshToken(ctx, jti)
 }
 
 func (s *service) RevokeAllUserRefreshTokens(ctx context.Context, userID uuid.UUID) error {
+	if s.refreshTokenRepo == nil {
+		return nil
+	}
 	return s.refreshTokenRepo.RevokeAllUserRefreshTokens(ctx, userID)
 }
 
-func (s *service) PromoteUser(ctx context.Context, id uuid.UUID, bid int32, message *string) (*models.User, error) {
-	u, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return nil, err
+func (s *service) RotateRefreshToken(ctx context.Context, oldJTI, newJTI string, userID uuid.UUID, expiresAtUnix int64) (bool, error) {
+	if s.refreshTokenRepo == nil {
+		return false, fmt.Errorf("refresh token repository is not configured")
 	}
+	return s.refreshTokenRepo.RotateRefreshToken(ctx, oldJTI, newJTI, userID, expiresAtUnix)
+}
 
+func (s *service) PromoteUser(ctx context.Context, id uuid.UUID, bid int32, message *string) (*models.User, error) {
 	var result *models.User
-	err = s.tx.RunInTx(ctx, func(txCtx context.Context) error {
+	err := s.tx.RunInTx(ctx, func(txCtx context.Context) error {
+		u, err := s.repo.LockForUpdate(txCtx, id)
+		if err != nil {
+			return err
+		}
 		now := time.Now()
 		isAlreadyPromoted := u.PromotedUntil != nil && u.PromotedUntil.After(now)
 

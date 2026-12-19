@@ -368,6 +368,8 @@ watch(routeKey, (next, prev) => {
           :key="userId"
           :user-id="userId"
           :username="profile.display_name || profile.username"
+          :initial-cooldown="cooldown"
+          :initial-intimacy="profile.intimacy"
           size="lg"
           expand
           @hugged="onHugged"

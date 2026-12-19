@@ -15,6 +15,7 @@ import (
 const acceptHug = `-- name: AcceptHug :one
 UPDATE hugs SET status = 'completed', accepted_at = now(), streak_tier = $3
 WHERE id = $1 AND receiver_id = $2 AND status = 'pending'
+  AND created_at > now() - INTERVAL '24 hours'
 RETURNING id, giver_id, receiver_id, created_at, status, accepted_at, hug_type, comment, streak_tier
 `
 
@@ -217,6 +218,22 @@ WHERE status = 'pending'
 
 func (q *Queries) ExpirePendingHugs(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, expirePendingHugs)
+	return err
+}
+
+const expireStaleSuggestion = `-- name: ExpireStaleSuggestion :exec
+UPDATE hugs SET status = 'expired'
+WHERE giver_id = $1 AND receiver_id = $2 AND status = 'pending'
+  AND created_at <= now() - INTERVAL '24 hours'
+`
+
+type ExpireStaleSuggestionParams struct {
+	GiverID    uuid.UUID
+	ReceiverID uuid.UUID
+}
+
+func (q *Queries) ExpireStaleSuggestion(ctx context.Context, arg ExpireStaleSuggestionParams) error {
+	_, err := q.db.Exec(ctx, expireStaleSuggestion, arg.GiverID, arg.ReceiverID)
 	return err
 }
 

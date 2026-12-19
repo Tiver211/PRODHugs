@@ -66,6 +66,12 @@ func (h *UserHandler) PollTelegramLogin(ctx context.Context, req v1.PollTelegram
 		if err != nil {
 			return nil, fmt.Errorf("get user: %w", err)
 		}
+		if u.BannedAt != nil {
+			_ = h.svc.RevokeAllUserRefreshTokens(ctx, u.ID)
+			return v1.PollTelegramLogin403JSONResponse{ForbiddenJSONResponse: v1.ForbiddenJSONResponse{
+				Code: v1.USERBANNED, Message: "Ваш аккаунт заблокирован",
+			}}, nil
+		}
 
 		accessToken, _, err := h.jwtManager.GenerateAccessToken(u.ID, u.Role)
 		if err != nil {

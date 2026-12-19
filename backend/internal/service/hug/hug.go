@@ -85,6 +85,9 @@ func (s *service) SuggestHug(ctx context.Context, giverID, receiverID uuid.UUID,
 	// (e.g., two concurrent requests both passing the pending check before either inserts).
 	err = s.tx.RunInTx(ctx, func(txCtx context.Context) error {
 		// Combined eligibility check — count + 2 EXISTS in a single DB round-trip.
+		if err := s.hugRepo.LockUsersForHug(txCtx, giverID, receiverID); err != nil {
+			return err
+		}
 		outgoingCount, pairPending, reversePending, err := s.hugRepo.CheckSuggestEligibility(txCtx, giverID, receiverID)
 		if err != nil {
 			return err
@@ -493,7 +496,15 @@ func (s *service) UpgradeCooldown(ctx context.Context, payerID, otherUserID uuid
 	// Wrap deduct + cooldown reduction in a transaction so balance is rolled back
 	// if the cooldown reduction fails.
 	err := s.tx.RunInTx(ctx, func(txCtx context.Context) error {
-		// Deduct balance
+		// Ensure and lock the shared cooldown before charging. This makes the
+		// affordability decision and reduction atomic under concurrent upgrades.
+		cooldown, err := s.hugRepo.LockUpgradeCooldown(txCtx, payerID, otherUserID, defaultCooldownSeconds)
+		if err != nil {
+			return err
+		}
+		if cooldown == nil || cooldown.CooldownSeconds <= 300 {
+			return errorz.ErrCooldownNotFound
+		}
 		b, err := s.balanceRepo.DeductBalance(txCtx, payerID, int32(upgradeCost))
 		if err != nil {
 			return err
@@ -501,20 +512,6 @@ func (s *service) UpgradeCooldown(ctx context.Context, payerID, otherUserID uuid
 		if b == nil {
 			return errorz.ErrInsufficientBalance
 		}
-
-		// Ensure cooldown row exists
-		cooldown, err := s.hugRepo.GetCooldown(txCtx, payerID, otherUserID)
-		if err != nil {
-			return err
-		}
-		if cooldown == nil {
-			// Create one with default then reduce
-			_, err = s.hugRepo.UpsertCooldown(txCtx, payerID, otherUserID, defaultCooldownSeconds)
-			if err != nil {
-				return err
-			}
-		}
-
 		reduced, err = s.hugRepo.ReduceCooldown(txCtx, payerID, otherUserID, cooldownReductionPerUpgrade)
 		if err != nil {
 			return err

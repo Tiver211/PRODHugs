@@ -16,8 +16,8 @@ export function clearAccessToken() {
   accessToken.value = null
 }
 
-export async function ensureAccessToken(): Promise<string | null> {
-  if (accessToken.value) return accessToken.value
+/** Refresh at most once for the whole application, including axios clients. */
+export async function refreshAccessToken(): Promise<string | null> {
   if (refreshPromise) return refreshPromise
 
   refreshPromise = fetch('/api/v1/auth/refresh', {
@@ -39,4 +39,9 @@ export async function ensureAccessToken(): Promise<string | null> {
     })
 
   return refreshPromise
+}
+
+export async function ensureAccessToken(forceRefresh = false): Promise<string | null> {
+  if (!forceRefresh && accessToken.value) return accessToken.value
+  return refreshAccessToken()
 }

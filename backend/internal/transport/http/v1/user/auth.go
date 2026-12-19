@@ -62,19 +62,6 @@ func (h *UserHandler) RefreshToken(ctx context.Context, req v1.RefreshTokenReque
 		}, nil
 	}
 
-	active, err := h.svc.IsRefreshTokenActive(ctx, jti)
-	if err != nil {
-		return nil, err
-	}
-	if !active {
-		return v1.RefreshToken401JSONResponse{
-			UnauthorizedJSONResponse: v1.UnauthorizedJSONResponse{
-				Message: "refresh token revoked",
-				Code:    v1.INVALIDCREDENTIALS,
-			},
-		}, nil
-	}
-
 	// Look up user to get current role
 	u, err := h.svc.GetByID(ctx, userID)
 	if err != nil {
@@ -106,11 +93,14 @@ func (h *UserHandler) RefreshToken(ctx context.Context, req v1.RefreshTokenReque
 		return nil, err
 	}
 
-	if err := h.svc.RevokeRefreshToken(ctx, jti); err != nil {
+	rotated, err := h.svc.RotateRefreshToken(ctx, jti, newJTI, u.ID, newExpUnix)
+	if err != nil {
 		return nil, err
 	}
-	if err := h.svc.SaveRefreshToken(ctx, newJTI, u.ID, newExpUnix); err != nil {
-		return nil, err
+	if !rotated {
+		return v1.RefreshToken401JSONResponse{UnauthorizedJSONResponse: v1.UnauthorizedJSONResponse{
+			Message: "refresh token revoked", Code: v1.INVALIDCREDENTIALS,
+		}}, nil
 	}
 
 	cookie := makeRefreshCookie(newRefreshToken, h.jwtManager.RefreshTokenDuration(), h.cookieSecure)
@@ -126,7 +116,14 @@ func (h *UserHandler) RefreshToken(ctx context.Context, req v1.RefreshTokenReque
 	}, nil
 }
 
-func (h *UserHandler) Logout(_ context.Context, _ v1.LogoutRequestObject) (v1.LogoutResponseObject, error) {
+func (h *UserHandler) Logout(ctx context.Context, req v1.LogoutRequestObject) (v1.LogoutResponseObject, error) {
+	if req.Params.RefreshToken != nil && *req.Params.RefreshToken != "" {
+		if _, _, tokenType, jti, _, err := h.jwtManager.ParseToken(*req.Params.RefreshToken); err == nil && tokenType == "refresh" && jti != "" {
+			if err := h.svc.RevokeRefreshToken(ctx, jti); err != nil {
+				return nil, err
+			}
+		}
+	}
 	cookie := expiredRefreshCookie(h.cookieSecure)
 	cookieStr := cookie.String()
 

@@ -28,6 +28,7 @@ DO UPDATE SET
         THEN daily_rewards.last_claimed_at  -- don't update if already claimed today
         ELSE now()
     END
+WHERE daily_rewards.last_claimed_at::date <> now()::date
 RETURNING user_id, last_claimed_at, streak_days
 `
 

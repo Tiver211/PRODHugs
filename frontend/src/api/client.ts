@@ -1,7 +1,7 @@
 import type { Hug as RecapHug } from '@/recap/types'
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import router from '@/router'
-import { clearAccessToken, getAccessToken, setAccessToken } from '@/lib/token'
+import { clearAccessToken, getAccessToken, refreshAccessToken } from '@/lib/token'
 import type { User } from '@/stores/auth'
 
 const api = axios.create({
@@ -40,23 +40,6 @@ api.interceptors.request.use((config) => {
 })
 
 // ── Response interceptor: silent refresh on 401 ──
-let isRefreshing = false
-let pendingQueue: Array<{
-  resolve: (token: string) => void
-  reject: (err: unknown) => void
-}> = []
-
-function processPendingQueue(token: string | null, error: unknown) {
-  for (const p of pendingQueue) {
-    if (token) {
-      p.resolve(token)
-    } else {
-      p.reject(error)
-    }
-  }
-  pendingQueue = []
-}
-
 const AUTH_PATHS = [
   '/auth/login',
   '/auth/refresh',
@@ -99,34 +82,16 @@ function makeRefreshInterceptor(client: typeof api) {
       return Promise.reject(error)
     }
 
-    if (isRefreshing) {
-      return new Promise<string>((resolve, reject) => {
-        pendingQueue.push({ resolve, reject })
-      }).then((newToken) => {
-        originalRequest.headers.Authorization = `Bearer ${newToken}`
-        return client(originalRequest)
-      })
-    }
-
-    isRefreshing = true
     ;(originalRequest as InternalAxiosRequestConfig & { _retried?: boolean })._retried = true
 
     try {
-      // The refresh endpoint lives under /api/v1 — always call it through `api`.
-      const res = await api.post('/auth/refresh')
-      const newToken: string = res.data.token
-
-      setAccessToken(newToken)
+      const newToken = await refreshAccessToken()
+      if (!newToken) throw new Error('Refresh token unavailable')
       originalRequest.headers.Authorization = `Bearer ${newToken}`
-
-      processPendingQueue(newToken, null)
       return client(originalRequest)
     } catch (refreshError) {
-      processPendingQueue(null, refreshError)
       forceLogout()
       return Promise.reject(refreshError)
-    } finally {
-      isRefreshing = false
     }
   }
 }

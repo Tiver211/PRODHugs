@@ -11,6 +11,7 @@ WHERE id = $1;
 -- name: AcceptHug :one
 UPDATE hugs SET status = 'completed', accepted_at = now(), streak_tier = $3
 WHERE id = $1 AND receiver_id = $2 AND status = 'pending'
+  AND created_at > now() - INTERVAL '24 hours'
 RETURNING *;
 
 -- name: DeclineHug :one
@@ -178,3 +179,8 @@ LEFT JOIN hugs h
    AND h.status = 'completed'
 GROUP BY bucket
 ORDER BY bucket;
+
+-- name: ExpireStaleSuggestion :exec
+UPDATE hugs SET status = 'expired'
+WHERE giver_id = $1 AND receiver_id = $2 AND status = 'pending'
+  AND created_at <= now() - INTERVAL '24 hours';

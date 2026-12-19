@@ -103,6 +103,11 @@ func (b *Bot) Run(ctx context.Context) {
 	b.logger.Info("telegram bot stopped")
 }
 
+// Enabled reports whether this instance owns a configured Telegram polling
+// client. API replicas can construct the bot for outgoing messages without
+// starting long polling.
+func (b *Bot) Enabled() bool { return b.enabled }
+
 // SendHugSuggestion sends a hug suggestion notification with Accept/Decline buttons.
 func (b *Bot) SendHugSuggestion(ctx context.Context, receiverID uuid.UUID, hugID uuid.UUID, text string) {
 	telegramID, err := b.userRepo.GetTelegramID(ctx, receiverID)
@@ -150,6 +155,9 @@ func (b *Bot) handleUpdate(ctx context.Context, bot *tgbot.Bot, update *tgmodels
 }
 
 func (b *Bot) handleStart(ctx context.Context, bot *tgbot.Bot, msg *tgmodels.Message) {
+	if msg.Chat.Type != "private" || msg.From == nil || msg.From.ID != msg.Chat.ID {
+		return
+	}
 	chatID := msg.Chat.ID
 
 	parts := strings.SplitN(msg.Text, " ", 2)
@@ -251,7 +259,7 @@ func friendlyLoginError(err error) string {
 }
 
 func (b *Bot) handleCallback(ctx context.Context, bot *tgbot.Bot, cb *tgmodels.CallbackQuery) {
-	if cb.Message.Message == nil {
+	if cb.Message.Message == nil || cb.Message.Message.Chat.Type != "private" || cb.From.ID != cb.Message.Message.Chat.ID {
 		b.answerCallback(ctx, bot, cb.ID, "Сообщение недоступно")
 		return
 	}

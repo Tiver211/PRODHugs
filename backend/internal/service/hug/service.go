@@ -26,6 +26,8 @@ type hugRepo interface {
 	HasOutgoingPendingHug(ctx context.Context, userID uuid.UUID) (bool, error)
 	HasPendingHugForPair(ctx context.Context, giverID, receiverID uuid.UUID) (bool, error)
 	CheckSuggestEligibility(ctx context.Context, giverID, receiverID uuid.UUID) (outgoingCount int32, pairPending, reversePending bool, err error)
+	LockUsersForHug(ctx context.Context, giverID, receiverID uuid.UUID) error
+	LockUpgradeCooldown(ctx context.Context, userA, userB uuid.UUID, seconds int32) (*models.HugCooldown, error)
 	GetCooldown(ctx context.Context, userA, userB uuid.UUID) (*models.HugCooldown, error)
 	UpsertCooldown(ctx context.Context, userA, userB uuid.UUID, cooldownSeconds int32) (*models.HugCooldown, error)
 	ReduceCooldown(ctx context.Context, userA, userB uuid.UUID, reduction int32) (*models.HugCooldown, error)
@@ -61,6 +63,7 @@ type userRepo interface {
 	GetByID(ctx context.Context, id uuid.UUID) (*models.User, error)
 	GetUserSlots(ctx context.Context, userID uuid.UUID) (int32, error)
 	IncrementUserSlots(ctx context.Context, userID uuid.UUID) (int32, error)
+	LockForUpdate(ctx context.Context, userID uuid.UUID) (*models.User, error)
 }
 
 type blockRepo interface {

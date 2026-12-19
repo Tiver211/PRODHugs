@@ -25,6 +25,7 @@ func (a *App) runWorker(ctx context.Context, bot func(context.Context), jobs []p
 		return fmt.Errorf("worker connection: %w", err)
 	}
 	defer func() {
+		a.workerStatus.setLockHeld(false)
 		if err := conn.Close(context.Background()); err != nil {
 			a.l.Warn("close worker connection", "error", err)
 		}
@@ -33,22 +34,35 @@ func (a *App) runWorker(ctx context.Context, bot func(context.Context), jobs []p
 		return fmt.Errorf("acquire worker lock: %w", err)
 	}
 	a.l.Info("worker leadership acquired")
+	a.workerStatus.setLockHeld(true)
 	run, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer func() { cancel(); wg.Wait() }()
-	wg.Go(func() { bot(run) })
+	wg.Go(func() {
+		if a.workerTelegramEnabled {
+			a.workerStatus.setTelegramPolling(true)
+			defer a.workerStatus.setTelegramPolling(false)
+		}
+		bot(run)
+	})
 	for _, job := range jobs {
 		wg.Go(func() {
 			ticker := time.NewTicker(job.interval)
 			defer ticker.Stop()
+			runJob := func() {
+				if err := job.run(run); err != nil {
+					a.workerStatus.jobFailed()
+					a.l.Error(job.name, "error", err)
+					return
+				}
+				a.workerStatus.jobSucceeded()
+			}
 			for {
 				select {
 				case <-run.Done():
 					return
 				case <-ticker.C:
-					if err := job.run(run); err != nil {
-						a.l.Error(job.name, "error", err)
-					}
+					runJob()
 				}
 			}
 		})

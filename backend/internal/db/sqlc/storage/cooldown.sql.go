@@ -12,6 +12,23 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const ensureUpgradeCooldown = `-- name: EnsureUpgradeCooldown :exec
+INSERT INTO hug_cooldowns (user_a_id, user_b_id, cooldown_seconds, last_hug_at)
+VALUES (LEAST($1::UUID, $2::UUID), GREATEST($1::UUID, $2::UUID), $3, '2000-01-01'::timestamptz)
+ON CONFLICT (user_a_id, user_b_id) DO NOTHING
+`
+
+type EnsureUpgradeCooldownParams struct {
+	Column1         uuid.UUID
+	Column2         uuid.UUID
+	CooldownSeconds int32
+}
+
+func (q *Queries) EnsureUpgradeCooldown(ctx context.Context, arg EnsureUpgradeCooldownParams) error {
+	_, err := q.db.Exec(ctx, ensureUpgradeCooldown, arg.Column1, arg.Column2, arg.CooldownSeconds)
+	return err
+}
+
 const getCooldown = `-- name: GetCooldown :one
 SELECT user_a_id, user_b_id, last_hug_at, cooldown_seconds, decline_cooldown_until
 FROM hug_cooldowns
@@ -84,6 +101,32 @@ func (q *Queries) ListHugStates(ctx context.Context, arg ListHugStatesParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockCooldown = `-- name: LockCooldown :one
+SELECT user_a_id, user_b_id, last_hug_at, cooldown_seconds, decline_cooldown_until
+FROM hug_cooldowns
+WHERE user_a_id = LEAST($1::UUID, $2::UUID)
+  AND user_b_id = GREATEST($1::UUID, $2::UUID)
+FOR UPDATE
+`
+
+type LockCooldownParams struct {
+	Column1 uuid.UUID
+	Column2 uuid.UUID
+}
+
+func (q *Queries) LockCooldown(ctx context.Context, arg LockCooldownParams) (HugCooldown, error) {
+	row := q.db.QueryRow(ctx, lockCooldown, arg.Column1, arg.Column2)
+	var i HugCooldown
+	err := row.Scan(
+		&i.UserAID,
+		&i.UserBID,
+		&i.LastHugAt,
+		&i.CooldownSeconds,
+		&i.DeclineCooldownUntil,
+	)
+	return i, err
 }
 
 const reduceCooldown = `-- name: ReduceCooldown :one

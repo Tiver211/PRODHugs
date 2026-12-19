@@ -3,7 +3,13 @@ import { ref, computed, watch } from 'vue'
 import { Heart, Clock, Loader2, Hourglass, ChevronDown, MessageSquare } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import { useAuthStore } from '@/stores/auth'
-import { useHugsStore, type HugSnapshot, type IntimacyInfo, type HugType } from '@/stores/hugs'
+import {
+  useHugsStore,
+  type HugSnapshot,
+  type IntimacyInfo,
+  type CooldownInfo,
+  type HugType,
+} from '@/stores/hugs'
 import { suggestVerb, hugTypeLabel, plural } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -33,6 +39,11 @@ const props = defineProps<{
   size?: 'default' | 'sm' | 'lg'
   tone?: 'quiet' | 'lilac'
   expand?: boolean
+  // `null` means the parent already attempted the request. This prevents a
+  // profile page from requesting the same cooldown once for itself and once
+  // for this button.
+  initialCooldown?: CooldownInfo | null
+  initialIntimacy?: Pick<IntimacyInfo, 'available_hug_types' | 'bonus_coins'> | null
 }>()
 
 const emit = defineEmits<{
@@ -115,8 +126,21 @@ const buttonVariant = computed(() => {
 
 // A newer realtime event invalidates even a list response still in flight.
 watch(
-  [() => props.userId, () => props.hugState, () => hugsStore.cooldownRefreshes[props.userId]],
+  [
+    () => props.userId,
+    () => props.hugState,
+    () => hugsStore.cooldownRefreshes[props.userId],
+    () => props.initialCooldown,
+    () => props.initialIntimacy,
+  ],
   ([id, snapshot, refreshed], previous, onCleanup) => {
+    if (props.initialCooldown !== undefined || props.initialIntimacy !== undefined) {
+      if (props.initialCooldown) {
+        availableAt.value = Date.now() + props.initialCooldown.remaining_seconds * 1000
+      }
+      if (props.initialIntimacy !== undefined) intimacy.value = props.initialIntimacy
+      return
+    }
     if (snapshot && (!refreshed || snapshot.requestedAt > refreshed)) {
       availableAt.value = snapshot.availableAt
       intimacy.value = snapshot
