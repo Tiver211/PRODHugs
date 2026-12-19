@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onActivated, onDeactivated, ref } from 'vue'
 import { X } from 'lucide-vue-next'
 
 const term = defineModel<string>({ required: true })
@@ -29,8 +29,8 @@ function keydown(event: KeyboardEvent) {
   event.preventDefault()
   field.value?.focus()
 }
-onMounted(() => document.addEventListener('keydown', keydown))
-onUnmounted(() => document.removeEventListener('keydown', keydown))
+onActivated(() => document.addEventListener('keydown', keydown))
+onDeactivated(() => document.removeEventListener('keydown', keydown))
 </script>
 
 <template>

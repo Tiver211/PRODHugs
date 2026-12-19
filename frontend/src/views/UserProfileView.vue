@@ -189,6 +189,8 @@ async function load() {
       return
     }
 
+    // Load the private note alongside streaks and cooldown, without retaining it across visits.
+    const noteRequest = hugsStore.getNote(key).catch(() => null)
     const meId = auth.user?.id
     const viewingSelf = meId === loaded.id
     if (!viewingSelf && !loaded.is_blocked) {
@@ -205,7 +207,7 @@ async function load() {
       if (key !== routeKey.value) return
       topStreaks.value = streaks
     }
-    const saved = await hugsStore.getNote(key).catch(() => null)
+    const saved = await noteRequest
     if (key === routeKey.value) note.value = saved
   } catch {
     if (key === routeKey.value) error.value = 'Не удалось загрузить профиль'
@@ -308,7 +310,7 @@ watch(routeKey, (next, prev) => {
 </script>
 
 <template>
-  <div class="content-page profile-page space-y-6">
+  <div class="content-page profile-page">
     <div v-if="loading" class="space-y-4">
       <Skeleton class="h-40 w-full rounded-lg sm:h-32" />
       <div class="grid grid-cols-3 gap-2 sm:gap-4">
@@ -409,7 +411,7 @@ watch(routeKey, (next, prev) => {
           Нужно 5 обнимань
         </p>
       </section>
-      <section v-if="note" class="rounded-2xl bg-card px-4 py-3">
+      <section v-if="note" class="note bg-card">
         <div class="flex items-center justify-between text-sm text-muted-foreground">
           <h2>Заметка видна только тебе</h2>
           <Button
@@ -610,6 +612,23 @@ watch(routeKey, (next, prev) => {
 <style scoped>
 .profile-page {
   max-width: 740px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--panel-gap);
+}
+.note,
+.profile-page > :deep([data-slot='card']) {
+  border-radius: 18px;
+  padding: var(--panel-inset);
+  gap: var(--panel-content-gap);
+}
+.profile-page > :deep([data-slot='card'] > [data-slot='card-header']),
+.profile-page > :deep([data-slot='card'] > [data-slot='card-content']) {
+  padding-inline: 0;
+}
+.note > div {
+  margin-block: -8px 4px;
+  margin-right: -8px;
 }
 .identity {
   display: grid;
@@ -643,7 +662,7 @@ watch(routeKey, (next, prev) => {
 .pairing {
   position: relative;
   overflow: hidden;
-  padding: clamp(20px, 4vw, 36px);
+  padding: var(--panel-inset);
   isolation: isolate;
   background: var(--lilac);
   color: #191623;

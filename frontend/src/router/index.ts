@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { accessToken, ensureAccessToken } from '@/lib/token'
 import { authApi } from '@/api/client'
+import { tabViews, tabPosition, rememberTab, isTab } from '@/lib/tabs'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -11,6 +12,7 @@ const router = createRouter({
     }
     if (to.hash === '#inbox') return { el: '#inbox', top: 16 }
     if (saved) return saved
+    if (to.name !== from.name && isTab(to.name)) return { top: tabPosition(to.name) }
     if (to.path !== from.path) return { top: 0 }
   },
   routes: [
@@ -43,13 +45,13 @@ const router = createRouter({
     {
       path: '/dashboard',
       name: 'dashboard',
-      component: () => import('@/views/DashboardView.vue'),
+      component: tabViews.dashboard,
       meta: { auth: true },
     },
     {
       path: '/users',
       name: 'users',
-      component: () => import('@/views/UsersView.vue'),
+      component: tabViews.users,
       meta: { auth: true },
     },
     {
@@ -72,13 +74,13 @@ const router = createRouter({
     {
       path: '/leaderboard',
       name: 'leaderboard',
-      component: () => import('@/views/LeaderboardView.vue'),
+      component: tabViews.leaderboard,
       meta: { auth: true },
     },
     {
       path: '/connections',
       name: 'connections',
-      component: () => import('@/views/ConnectionsView.vue'),
+      component: tabViews.connections,
       meta: { auth: true },
     },
     {
@@ -98,7 +100,7 @@ const router = createRouter({
     {
       path: '/feed',
       name: 'feed',
-      component: () => import('@/views/FeedView.vue'),
+      component: tabViews.feed,
       meta: { auth: true },
     },
     {
@@ -108,6 +110,11 @@ const router = createRouter({
       meta: { auth: true, admin: true, back: true },
     },
   ],
+})
+
+// Save before the old page is detached and the document height shrinks.
+router.beforeResolve((to, from) => {
+  if (to.name !== from.name) rememberTab(from.name, window.scrollY)
 })
 
 router.beforeEach(async (to, _from, next) => {
