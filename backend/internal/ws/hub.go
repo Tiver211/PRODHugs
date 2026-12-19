@@ -108,10 +108,8 @@ func (h *Hub) HandleWS(c echo.Context) error {
 
 		// Write pump: sends queued messages and periodic keepalive pings.
 		done := make(chan struct{})
-		writerFailed := make(chan struct{})
 		go func() {
 			defer close(done)
-			defer close(writerFailed)
 			defer func() { _ = ws.Close() }()
 			pingTicker := time.NewTicker(pingInterval)
 			defer pingTicker.Stop()
@@ -137,13 +135,6 @@ func (h *Hub) HandleWS(c echo.Context) error {
 		// Read pump: keeps the connection alive and detects dead clients via deadline.
 		buf := make([]byte, 4096)
 		for {
-			select {
-			case <-writerFailed:
-				_ = ws.Close()
-				<-done
-				return
-			default:
-			}
 			_ = ws.SetReadDeadline(time.Now().Add(readTimeout))
 			n, err := ws.Read(buf)
 			if err != nil {

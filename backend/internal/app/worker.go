@@ -57,7 +57,6 @@ func (a *App) runWorker(ctx context.Context, bot func(context.Context), jobs []p
 				}
 				a.workerStatus.jobSucceeded()
 			}
-			runJob()
 			for {
 				select {
 				case <-run.Done():

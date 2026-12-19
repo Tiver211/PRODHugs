@@ -32,7 +32,6 @@ func TestWorkerStatusReadinessTracksFailures(t *testing.T) {
 func TestWorkerStatusReadinessAllowsDisabledTelegram(t *testing.T) {
 	status := &WorkerStatus{}
 	status.setLockHeld(true)
-	status.jobSucceeded()
 	if !status.Ready() {
 		t.Fatal("worker with disabled Telegram should be ready without polling")
 	}

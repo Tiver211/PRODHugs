@@ -45,10 +45,10 @@ func unixNanoTime(value int64) time.Time {
 }
 
 // Ready reports whether the worker owns its lock, has active Telegram polling,
-// and has completed a background job successfully without a newer failure.
+// and has no outstanding job failure. Scheduled jobs wait for their first tick.
 func (s *WorkerStatus) Ready() bool {
 	snapshot := s.Snapshot()
-	return snapshot.LockHeld && (!snapshot.TelegramRequired || snapshot.TelegramPolling) && !snapshot.LastJobSuccess.IsZero() &&
+	return snapshot.LockHeld && (!snapshot.TelegramRequired || snapshot.TelegramPolling) &&
 		(snapshot.LastJobFailure.IsZero() || !snapshot.LastJobFailure.After(snapshot.LastJobSuccess))
 }
 
