@@ -2,11 +2,12 @@ package middleware
 
 import (
 	"errors"
+	"net/http"
+
 	"go-service-template/internal/errorz"
+	"go-service-template/internal/logging"
 	v1 "go-service-template/internal/transport/http/v1"
 	"go-service-template/pkg/crypto"
-	"log/slog"
-	"net/http"
 
 	"github.com/labstack/echo/v4"
 )
@@ -21,7 +22,7 @@ func StrictErrorMiddleware(f v1.StrictHandlerFunc, operationID string) v1.Strict
 			})
 		}
 		if err != nil {
-			slog.Error("operation failed", "operation_id", operationID, "error", err)
+			logging.OperationFailure(ctx, operationID, err)
 			return nil, echo.NewHTTPError(http.StatusInternalServerError, errorz.ErrInternalServerError.Error())
 		}
 		return res, nil

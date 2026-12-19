@@ -1,7 +1,6 @@
 package middleware
 
 import (
-	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -96,11 +95,6 @@ func AuthRateLimitMiddleware(db *redis.Client, defaultLimit rate.Limit, defaultB
 				allowed = v.limiter.Allow()
 			}
 			if !allowed {
-				slog.Warn("rate limit exceeded",
-					slog.String("ip", ip),
-					slog.String("path", path),
-					slog.String("key", key),
-				)
 				return c.JSON(http.StatusTooManyRequests, map[string]any{
 					"code":    "RATE_LIMITED",
 					"message": "too many requests, try again later",

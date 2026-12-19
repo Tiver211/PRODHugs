@@ -70,7 +70,7 @@ func (b *Bot) matchInvitation(ctx context.Context, hugID uuid.UUID, chatID int64
 	key := fmt.Sprintf("prodhugs:telegram:invitation:%s:%d", hugID, chatID)
 	old, err := b.invitations.exchange(ctx, key, value)
 	if err != nil {
-		b.logger.Warn("telegram: invitation lookup failed", "hug_id", hugID, "error", err)
+		b.logger.Warn("telegram: invitation lookup failed", "error_kind", telegramErrorKind(err))
 		return
 	}
 	if value.MessageID == 0 {

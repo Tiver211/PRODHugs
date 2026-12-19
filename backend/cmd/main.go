@@ -2,14 +2,16 @@ package main
 
 import (
 	"context"
-	"go-service-template/internal/app"
-	"go-service-template/internal/config"
-	"go-service-template/pkg/crypto"
 	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"go-service-template/internal/app"
+	"go-service-template/internal/config"
+	"go-service-template/internal/logging"
+	"go-service-template/pkg/crypto"
 )
 
 func main() {
@@ -17,7 +19,7 @@ func main() {
 
 	cfg, err := config.New()
 	if err != nil {
-		logger.Error("failed to read config", slog.Any("error", err))
+		logger.Error("failed to read config", "component", "app", "error_kind", logging.ErrorKind(err))
 		os.Exit(1)
 	}
 
@@ -25,9 +27,10 @@ func main() {
 		crypto.UseWorkerBudget()
 	}
 
+	logger = logger.With("mode", cfg.Mode)
 	a, err := app.New(context.Background(), cfg, logger)
 	if err != nil {
-		logger.Error("failed to create app", slog.Any("error", err))
+		logger.Error("failed to create app", "component", "app", "error_kind", logging.ErrorKind(err))
 		os.Exit(1)
 	}
 
@@ -42,13 +45,13 @@ func main() {
 
 	select {
 	case err := <-errChan:
-		logger.Error("failed to start server", slog.Any("error", err))
+		logger.Error("service failed", "component", "app", "error_kind", logging.ErrorKind(err))
 		os.Exit(1)
 	case <-ctx.Done():
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := a.Stop(ctx); err != nil {
-			logger.Error("failed to stop server", slog.Any("error", err))
+			logger.Error("failed to stop server", "component", "app", "error_kind", logging.ErrorKind(err))
 			os.Exit(1)
 		}
 	}

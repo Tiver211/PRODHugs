@@ -69,27 +69,35 @@ func (c *Client) GetChat(chatID int64) error {
 	return c.call("getChat", params)
 }
 
+// Keep the public error message independent of Telegram response text and URLs.
+type clientError struct {
+	kind    string
+	message string
+}
+
+func (e *clientError) Error() string { return e.message }
+
 func (c *Client) call(method string, params url.Values) error {
 	apiURL := fmt.Sprintf("https://api.telegram.org/bot%s/%s", c.token, method)
 
 	resp, err := c.httpClient.Post(apiURL, "application/x-www-form-urlencoded", strings.NewReader(params.Encode()))
 	if err != nil {
-		return fmt.Errorf("telegram %s request failed", method)
+		return &clientError{kind: "network", message: fmt.Sprintf("telegram %s request failed", method)}
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return fmt.Errorf("telegram %s response unavailable", method)
+		return &clientError{kind: "response_unavailable", message: fmt.Sprintf("telegram %s response unavailable", method)}
 	}
 
 	var tResp telegramResponse
 	if err := json.Unmarshal(body, &tResp); err != nil {
-		return fmt.Errorf("telegram %s response invalid", method)
+		return &clientError{kind: "invalid_response", message: fmt.Sprintf("telegram %s response invalid", method)}
 	}
 
 	if !tResp.OK {
-		return fmt.Errorf("telegram %s API request rejected", method)
+		return &clientError{kind: "api_rejected", message: fmt.Sprintf("telegram %s API request rejected", method)}
 	}
 
 	return nil

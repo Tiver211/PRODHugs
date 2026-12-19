@@ -2,11 +2,12 @@ package metrics
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
+
+	"go-service-template/internal/logging"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
@@ -139,9 +140,10 @@ func Middleware() echo.MiddlewareFunc {
 // Errors other than http.ErrServerClosed are logged.
 func StartServer(srv *http.Server, l *slog.Logger) {
 	go func() {
-		l.Info(fmt.Sprintf("Metrics server listening on %s", srv.Addr))
+		l = l.With("component", "metrics")
+		l.Info("Metrics server starting")
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			l.Error("metrics server error", "error", err)
+			l.Error("metrics server error", "error_kind", logging.ErrorKind(err))
 		}
 	}()
 }

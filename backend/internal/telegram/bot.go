@@ -55,6 +55,7 @@ type Bot struct {
 // NewBot creates a new Telegram bot. If the client is disabled (no token),
 // Run() will be a no-op and SendHugSuggestion will fall back to plain messages.
 func NewBot(client *Client, linkStore *LinkStore, userRepo botUserRepo, hugSvc hugAcceptor, logger *slog.Logger, db *redis.Client) *Bot {
+	logger = logger.With("component", "telegram")
 	b := &Bot{
 		invitations: invitationStore{db: db},
 		client:      client,
@@ -73,9 +74,10 @@ func NewBot(client *Client, linkStore *LinkStore, userRepo botUserRepo, hugSvc h
 		client.token,
 		tgbot.WithDefaultHandler(b.handleUpdate),
 		tgbot.WithSkipGetMe(),
+		tgbot.WithErrorsHandler(sdkErrorHandler(logger)),
 	)
 	if err != nil {
-		logger.Error("telegram bot: failed to create", "error", err)
+		logger.Error("telegram bot: failed to create", "error_kind", telegramErrorKind(err))
 		return b
 	}
 
@@ -111,13 +113,19 @@ func (b *Bot) Enabled() bool { return b.enabled }
 // SendHugSuggestion sends a hug suggestion notification with Accept/Decline buttons.
 func (b *Bot) SendHugSuggestion(ctx context.Context, receiverID uuid.UUID, hugID uuid.UUID, text string) {
 	telegramID, err := b.userRepo.GetTelegramID(ctx, receiverID)
-	if err != nil || telegramID == nil {
+	if err != nil {
+		b.logger.Error("telegram bot: recipient lookup failed", "error_kind", telegramErrorKind(err))
+		return
+	}
+	if telegramID == nil {
 		return
 	}
 
 	if !b.enabled {
 		// Fallback to plain message via raw client
-		_ = b.client.SendMessage(*telegramID, text)
+		if err := b.client.SendMessage(*telegramID, text); err != nil {
+			b.logger.Error("telegram bot: failed to send plain message", "error_kind", telegramErrorKind(err))
+		}
 		return
 	}
 
@@ -137,7 +145,7 @@ func (b *Bot) SendHugSuggestion(ctx context.Context, receiverID uuid.UUID, hugID
 		ReplyMarkup: keyboard,
 	})
 	if err != nil {
-		b.logger.Error("telegram bot: failed to send hug suggestion", "receiver_id", receiverID, "error", err)
+		b.logger.Error("telegram bot: failed to send hug suggestion", "error_kind", telegramErrorKind(err))
 		return
 	}
 	b.matchInvitation(ctx, hugID, *telegramID, invitation{MessageID: msg.ID})
@@ -183,7 +191,7 @@ func (b *Bot) handleStart(ctx context.Context, bot *tgbot.Bot, msg *tgmodels.Mes
 
 	taken, err := b.userRepo.IsTelegramIDTaken(ctx, chatID, userID)
 	if err != nil {
-		b.logger.Error("telegram bot: failed to check telegram_id", "error", err)
+		b.logger.Error("telegram bot: failed to check telegram_id", "error_kind", telegramErrorKind(err))
 		b.reply(ctx, bot, chatID, "Произошла ошибка. Попробуй позже :(")
 		return
 	}
@@ -194,12 +202,10 @@ func (b *Bot) handleStart(ctx context.Context, bot *tgbot.Bot, msg *tgmodels.Mes
 
 	_, err = b.userRepo.SetTelegramID(ctx, userID, chatID)
 	if err != nil {
-		b.logger.Error("telegram bot: failed to set telegram_id", "user_id", userID, "chat_id", chatID, "error", err)
+		b.logger.Error("telegram bot: failed to set telegram_id", "error_kind", telegramErrorKind(err))
 		b.reply(ctx, bot, chatID, "Произошла ошибка при привязке. Попробуй позже :(")
 		return
 	}
-
-	b.logger.Info("telegram bot: account linked", "user_id", userID, "chat_id", chatID)
 	b.reply(ctx, bot, chatID, "✅ Аккаунт привязан! Теперь ты не пропустишь обнимашки от любимых продовцев")
 }
 
@@ -230,7 +236,7 @@ func (b *Bot) handleLoginStart(ctx context.Context, bot *tgbot.Bot, msg *tgmodel
 	// Attempt login/registration via the service
 	user, err := b.loginSvc.LoginViaTelegram(ctx, info)
 	if err != nil {
-		b.logger.Error("telegram bot: login failed", "chat_id", chatID, "error", err)
+		b.logger.Error("telegram bot: login failed", "error_kind", telegramErrorKind(err))
 		reason := "Не удалось войти: " + friendlyLoginError(err)
 		b.loginStore.FailSession(pollToken, reason)
 		b.reply(ctx, bot, chatID, reason)
@@ -242,7 +248,6 @@ func (b *Bot) handleLoginStart(ctx context.Context, bot *tgbot.Bot, msg *tgmodel
 		b.reply(ctx, bot, chatID, "Не удалось завершить вход. Попробуй снова")
 		return
 	}
-	b.logger.Info("telegram bot: login successful", "user_id", user.ID, "chat_id", chatID)
 	b.reply(ctx, bot, chatID, "✅ Вход выполнен! Можешь вернуться в приложение")
 }
 
@@ -299,7 +304,7 @@ func (b *Bot) handleCallback(ctx context.Context, bot *tgbot.Bot, cb *tgmodels.C
 		ctx = context.WithValue(ctx, callbackMessageKey{}, callbackMessage{chatID, msgID})
 		_, err = b.hugSvc.AcceptHug(ctx, hugID, user.ID)
 		if err != nil {
-			b.logger.Error("telegram bot: failed to accept hug", "hug_id", hugID, "error", err)
+			b.logger.Error("telegram bot: failed to accept hug", "error_kind", telegramErrorKind(err))
 			b.answerCallback(ctx, bot, cb.ID, "Не удалось принять объятие: "+friendlyError(err))
 			return
 		}
@@ -308,7 +313,7 @@ func (b *Bot) handleCallback(ctx context.Context, bot *tgbot.Bot, cb *tgmodels.C
 	case "decline":
 		err = b.hugSvc.DeclineHug(ctx, hugID, user.ID)
 		if err != nil {
-			b.logger.Error("telegram bot: failed to decline hug", "hug_id", hugID, "error", err)
+			b.logger.Error("telegram bot: failed to decline hug", "error_kind", telegramErrorKind(err))
 			b.answerCallback(ctx, bot, cb.ID, "Не удалось отклонить: "+friendlyError(err))
 			return
 		}
@@ -323,7 +328,7 @@ func (b *Bot) reply(ctx context.Context, bot *tgbot.Bot, chatID int64, text stri
 		Text:   text,
 	})
 	if err != nil {
-		b.logger.Error("telegram bot: failed to send message", "chat_id", chatID, "error", err)
+		b.logger.Error("telegram bot: failed to send message", "error_kind", telegramErrorKind(err))
 	}
 }
 
@@ -334,7 +339,7 @@ func (b *Bot) answerCallback(ctx context.Context, bot *tgbot.Bot, callbackID str
 		ShowAlert:       false,
 	})
 	if err != nil {
-		b.logger.Error("telegram bot: failed to answer callback", "error", err)
+		b.logger.Error("telegram bot: failed to answer callback", "error_kind", telegramErrorKind(err))
 	}
 }
 
@@ -346,7 +351,7 @@ func (b *Bot) editMessageText(ctx context.Context, bot *tgbot.Bot, chatID int64,
 		ParseMode: tgmodels.ParseModeHTML,
 	})
 	if err != nil {
-		b.logger.Error("telegram bot: failed to edit message", "error", err)
+		b.logger.Error("telegram bot: failed to edit message", "error_kind", telegramErrorKind(err))
 	}
 }
 

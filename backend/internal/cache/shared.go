@@ -6,6 +6,8 @@ import (
 	"errors"
 	"log/slog"
 
+	"go-service-template/internal/logging"
+
 	"github.com/redis/go-redis/v9"
 )
 
@@ -51,6 +53,6 @@ func (c *TTL[K, V]) Clear(ctx context.Context) {
 		return
 	}
 	if err := c.db.Incr(ctx, c.prefix+"generation").Err(); err != nil {
-		slog.Warn("cache invalidation failed", "prefix", c.prefix)
+		slog.Warn("cache invalidation failed", "component", "cache", "error_kind", logging.ErrorKind(err))
 	}
 }

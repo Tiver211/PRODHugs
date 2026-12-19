@@ -1,10 +1,10 @@
 package v2
 
 import (
-	"log/slog"
 	"net/http"
 
 	"go-service-template/internal/errorz"
+	"go-service-template/internal/logging"
 
 	"github.com/labstack/echo/v4"
 )
@@ -16,7 +16,7 @@ func StrictErrorMiddleware(f StrictHandlerFunc, operationID string) StrictHandle
 	return func(ctx echo.Context, request interface{}) (response interface{}, err error) {
 		res, err := f(ctx, request)
 		if err != nil {
-			slog.Error("operation failed", "operation_id", operationID, "error", err)
+			logging.OperationFailure(ctx, operationID, err)
 			return nil, echo.NewHTTPError(http.StatusInternalServerError, errorz.ErrInternalServerError.Error())
 		}
 		return res, nil

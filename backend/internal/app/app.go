@@ -16,6 +16,7 @@ import (
 
 	"go-service-template/internal/errorz"
 	"go-service-template/internal/jwt"
+	"go-service-template/internal/logging"
 	"go-service-template/internal/metrics"
 	"go-service-template/internal/models"
 	"go-service-template/internal/repository"
@@ -219,7 +220,7 @@ func New(ctx context.Context, cfg *config.Config, l *slog.Logger) (*App, error) 
 		if err := a.hub.Connect(a.jobCtx, a.valkey, false); err != nil {
 			return nil, err
 		}
-		a.healthSrv = &http.Server{Addr: a.cfg.HttpSrv.Addr, Handler: http.HandlerFunc(a.readinessHandler)}
+		a.healthSrv = &http.Server{Addr: a.cfg.HttpSrv.Addr, Handler: logging.WorkerHealth(a.l, a.readinessHandler)}
 		ready = true
 		return a, nil
 	}
@@ -304,7 +305,7 @@ func (a *App) readinessHandler(w http.ResponseWriter, r *http.Request) {
 
 // Start performs a start of all functional services
 func (a *App) Start(errChan chan<- error) {
-	a.l.Info("Starting...")
+	a.l.Info("Starting...", "component", "app")
 
 	// Start metrics server on a separate port
 	metrics.StartServer(a.metricsSrv, a.l)
@@ -337,7 +338,7 @@ func (a *App) Start(errChan chan<- error) {
 
 // Stop performs a graceful shutdown for all components
 func (a *App) Stop(ctx context.Context) error {
-	a.l.Info("[!] Shutting down...")
+	a.l.Info("[!] Shutting down...", "component", "app")
 
 	// Cancel background jobs first.
 	if a.stopJobs != nil {
@@ -347,7 +348,7 @@ func (a *App) Stop(ctx context.Context) error {
 	var stopErr error
 
 	if a.e != nil {
-		a.l.Info("Stopping http server...")
+		a.l.Info("Stopping http server...", "component", "app")
 		if err := a.e.Shutdown(ctx); err != nil {
 			stopErr = errors.Join(stopErr, fmt.Errorf("failed to shutdown http server: %w", err))
 		}
@@ -369,19 +370,19 @@ func (a *App) Stop(ctx context.Context) error {
 	if a.valkey != nil {
 		_ = a.valkey.Close()
 	}
-	a.l.Info("Stopping metrics server...")
+	a.l.Info("Stopping metrics server...", "component", "app")
 	if err := metrics.StopServer(ctx, a.metricsSrv); err != nil {
 		stopErr = errors.Join(stopErr, fmt.Errorf("failed to shutdown metrics server: %w", err))
 	}
 
-	a.l.Info("Closing database pool...")
+	a.l.Info("Closing database pool...", "component", "app")
 	a.dbPool.Close()
 
 	if stopErr != nil {
 		return stopErr
 	}
 
-	a.l.Info("Stopped gracefully")
+	a.l.Info("Stopped gracefully", "component", "app")
 	return nil
 }
 
@@ -434,6 +435,8 @@ func (a *App) initEcho() error {
 		},
 	}))
 
+	a.e.Use(logging.Access(a.l))
+
 	// CORS - allow all origins for now
 	a.e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
 		AllowOrigins: a.cfg.CORS.AllowOrigins,
@@ -441,35 +444,9 @@ func (a *App) initEcho() error {
 		AllowHeaders: []string{echo.HeaderOrigin, echo.HeaderContentType, echo.HeaderAccept, echo.HeaderAuthorization},
 	}))
 
-	// Measure the final status after RequestLogger has handled returned errors.
 	a.e.Use(metrics.Middleware())
-	a.e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
-		LogStatus:   true,
-		LogURI:      true,
-		LogError:    true,
-		LogRemoteIP: true,
-		HandleError: true,
-		LogValuesFunc: func(c echo.Context, v middleware.RequestLoggerValues) error {
-			if v.Error == nil {
-				a.l.LogAttrs(context.Background(), slog.LevelInfo, "REQUEST",
-					slog.String("uri", v.URI),
-					slog.Int("status", v.Status),
-					slog.String("ip", v.RemoteIP),
-					slog.String("latency", time.Since(v.StartTime).String()),
-				)
-			} else {
-				a.l.LogAttrs(context.Background(), slog.LevelError, "REQUEST_ERROR",
-					slog.String("uri", v.URI),
-					slog.Int("status", v.Status),
-					slog.String("ip", v.RemoteIP),
-					slog.String("latency", time.Since(v.StartTime).String()),
-					slog.String("err", v.Error.Error()),
-				)
-			}
-			return nil
-		},
-	}))
-	a.e.Use(middleware.Recover())
+	a.e.Use(logging.Finalize)
+	a.e.Use(logging.Recover())
 	// Integration tests can disable throttling for loopback requests.
 	if os.Getenv("AUTH_RATE_LIMIT_DISABLED") != "true" {
 		a.e.Use(custommiddleware.AuthRateLimitMiddleware(a.valkey, rate.Limit(2), 5, map[string]custommiddleware.PathRateLimit{
@@ -504,7 +481,7 @@ func (a *App) initEcho() error {
 	a.e.GET("/api/v1/openapi.json", func(c echo.Context) error {
 		spec, err := v1.GetSwagger()
 		if err != nil {
-			slog.Error("failed to get swagger spec", "error", err)
+			logging.OperationFailure(c, "getSwagger", err)
 			return echo.NewHTTPError(http.StatusInternalServerError, errorz.ErrInternalServerError.Error())
 		}
 		return c.JSON(http.StatusOK, spec)
@@ -513,7 +490,7 @@ func (a *App) initEcho() error {
 	a.e.GET("/api/v2/openapi.json", func(c echo.Context) error {
 		spec, err := v2.GetSwagger()
 		if err != nil {
-			slog.Error("failed to get v2 swagger spec", "error", err)
+			logging.OperationFailure(c, "getSwagger", err)
 			return echo.NewHTTPError(http.StatusInternalServerError, errorz.ErrInternalServerError.Error())
 		}
 		return c.JSON(http.StatusOK, spec)
