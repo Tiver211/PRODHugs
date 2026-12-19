@@ -58,24 +58,28 @@ import (
 )
 
 type App struct {
-	cfg        *config.Config
-	l          *slog.Logger
-	e          *echo.Echo
-	metricsSrv *http.Server
-	dbPool     *pgxpool.Pool
-	hub        *ws.Hub
-	stopJobs   context.CancelFunc
-	valkey     *redis.Client
-	runJobs    func(context.Context) error
-	jobCtx     context.Context
-	jobsDone   chan struct{}
+	cfg                   *config.Config
+	l                     *slog.Logger
+	e                     *echo.Echo
+	metricsSrv            *http.Server
+	dbPool                *pgxpool.Pool
+	hub                   *ws.Hub
+	stopJobs              context.CancelFunc
+	valkey                *redis.Client
+	runJobs               func(context.Context) error
+	jobCtx                context.Context
+	jobsDone              chan struct{}
+	workerStatus          *WorkerStatus
+	workerTelegramEnabled bool
+	healthSrv             *http.Server
 }
 
 // New creates and initializes a new instance of App
 func New(ctx context.Context, cfg *config.Config, l *slog.Logger) (*App, error) {
 	a := &App{
-		cfg: cfg,
-		l:   l,
+		cfg:          cfg,
+		l:            l,
+		workerStatus: &WorkerStatus{},
 	}
 
 	if err := a.initDB(ctx); err != nil {
@@ -163,6 +167,7 @@ func New(ctx context.Context, cfg *config.Config, l *slog.Logger) (*App, error) 
 	tgLinkStore := telegram.NewLinkStore(a.valkey)
 	tgLoginStore := telegram.NewLoginStore(a.valkey)
 	tgBot := telegram.NewBot(tgClient, tgLinkStore, userRepo, hugService, a.l, a.valkey)
+	a.workerTelegramEnabled = tgBot.Enabled()
 	tgNotifier := telegram.NewNotifier(tgClient, tgBot, userRepo, a.l)
 
 	// Telegram link store for user service (generating deep-link tokens)
@@ -213,6 +218,7 @@ func New(ctx context.Context, cfg *config.Config, l *slog.Logger) (*App, error) 
 		if err := a.hub.Connect(a.jobCtx, a.valkey, false); err != nil {
 			return nil, err
 		}
+		a.healthSrv = &http.Server{Addr: a.cfg.HttpSrv.Addr, Handler: http.HandlerFunc(a.readinessHandler)}
 		ready = true
 		return a, nil
 	}
@@ -275,16 +281,24 @@ func New(ctx context.Context, cfg *config.Config, l *slog.Logger) (*App, error) 
 			return nil, err
 		}
 	}
-	a.e.GET("/readyz", func(c echo.Context) error {
-		ctx, cancel := context.WithTimeout(c.Request().Context(), time.Second)
-		defer cancel()
-		if a.dbPool.Ping(ctx) != nil || (a.valkey != nil && a.valkey.Ping(ctx).Err() != nil) {
-			return c.NoContent(http.StatusServiceUnavailable)
-		}
-		return c.NoContent(http.StatusOK)
-	})
+	a.registerReadiness()
 	ready = true
 	return a, nil
+}
+
+func (a *App) registerReadiness() {
+	a.e.GET("/readyz", echo.WrapHandler(http.HandlerFunc(a.readinessHandler)))
+}
+
+func (a *App) readinessHandler(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+	defer cancel()
+	if a.dbPool.Ping(ctx) != nil || (a.valkey != nil && a.valkey.Ping(ctx).Err() != nil) ||
+		(a.cfg.Mode == "worker" && !a.workerStatus.Ready()) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
 }
 
 // Start performs a start of all functional services
@@ -304,6 +318,13 @@ func (a *App) Start(errChan chan<- error) {
 		}()
 	}
 	if a.e == nil {
+		if a.healthSrv != nil {
+			go func() {
+				if err := a.healthSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					errChan <- err
+				}
+			}()
+		}
 		return
 	}
 	go func() {
@@ -330,6 +351,11 @@ func (a *App) Stop(ctx context.Context) error {
 			stopErr = errors.Join(stopErr, fmt.Errorf("failed to shutdown http server: %w", err))
 		}
 
+	}
+	if a.healthSrv != nil {
+		if err := a.healthSrv.Shutdown(ctx); err != nil {
+			stopErr = errors.Join(stopErr, fmt.Errorf("failed to shutdown worker health server: %w", err))
+		}
 	}
 	if a.jobsDone != nil {
 		select {

@@ -16,9 +16,10 @@ import (
 
 const (
 	// How often the server sends a keepalive ping to clients.
-	pingInterval = 30 * time.Second
+	pingInterval = 20 * time.Second
 	// How long to wait for any data from the client before considering it dead.
-	readTimeout = 90 * time.Second
+	readTimeout  = 60 * time.Second
+	writeTimeout = 10 * time.Second
 )
 
 // WSMessage is the typed envelope for all outgoing WebSocket messages.
@@ -30,6 +31,10 @@ type WSMessage struct {
 type wsAuthMessage struct {
 	Type  string `json:"type"`
 	Token string `json:"token"`
+}
+
+type wsHeartbeatMessage struct {
+	Type string `json:"type"`
 }
 
 // Hub manages WebSocket clients and broadcasts messages
@@ -94,11 +99,20 @@ func (h *Hub) HandleWS(c echo.Context) error {
 		}
 
 		h.register(cl)
+		// Auth is complete only after the client has been registered. The client
+		// uses this message as the authoritative connected signal.
+		if err := writeWS(ws, []byte(`{"type":"connected"}`)); err != nil {
+			h.unregister(cl)
+			return
+		}
 
 		// Write pump: sends queued messages and periodic keepalive pings.
 		done := make(chan struct{})
+		writerFailed := make(chan struct{})
 		go func() {
 			defer close(done)
+			defer close(writerFailed)
+			defer func() { _ = ws.Close() }()
 			pingTicker := time.NewTicker(pingInterval)
 			defer pingTicker.Stop()
 			pingPayload := []byte(`{"type":"ping"}`)
@@ -109,11 +123,11 @@ func (h *Hub) HandleWS(c echo.Context) error {
 					if !ok {
 						return // channel closed
 					}
-					if _, err := ws.Write(msg); err != nil {
+					if err := writeWS(ws, msg); err != nil {
 						return
 					}
 				case <-pingTicker.C:
-					if _, err := ws.Write(pingPayload); err != nil {
+					if err := writeWS(ws, pingPayload); err != nil {
 						return
 					}
 				}
@@ -121,11 +135,23 @@ func (h *Hub) HandleWS(c echo.Context) error {
 		}()
 
 		// Read pump: keeps the connection alive and detects dead clients via deadline.
-		buf := make([]byte, 512)
+		buf := make([]byte, 4096)
 		for {
+			select {
+			case <-writerFailed:
+				_ = ws.Close()
+				<-done
+				return
+			default:
+			}
 			_ = ws.SetReadDeadline(time.Now().Add(readTimeout))
-			if _, err := ws.Read(buf); err != nil {
+			n, err := ws.Read(buf)
+			if err != nil {
 				break
+			}
+			var heartbeat wsHeartbeatMessage
+			if json.Unmarshal(buf[:n], &heartbeat) == nil && heartbeat.Type == "pong" {
+				continue
 			}
 		}
 
@@ -137,6 +163,12 @@ func (h *Hub) HandleWS(c echo.Context) error {
 	}).ServeHTTP(c.Response(), c.Request())
 
 	return nil
+}
+
+func writeWS(ws *websocket.Conn, payload []byte) error {
+	_ = ws.SetWriteDeadline(time.Now().Add(writeTimeout))
+	_, err := ws.Write(payload)
+	return err
 }
 
 func (h *Hub) register(cl *client) {
