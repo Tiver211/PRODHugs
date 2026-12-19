@@ -23,6 +23,8 @@ export interface WSMessage<T = unknown> {
   data: T
 }
 
+type IncomingWSMessage = WSMessage | { type: 'ping' } | { type: 'connected' }
+
 let reconnectTimeout: ReturnType<typeof setTimeout> | null = null
 let isIntentionallyDisconnected = false
 // Monotonically increasing ID to scope onclose handlers to the correct socket instance.
@@ -67,7 +69,7 @@ export function useWebSocket() {
 
       ws.onmessage = (event) => {
         try {
-          const msg = JSON.parse(event.data) as WSMessage & { type: 'ping' | 'connected' }
+          const msg = JSON.parse(event.data) as IncomingWSMessage
           if (msg.type === 'ping') {
             ws.send(JSON.stringify({ type: 'pong' }))
             return
