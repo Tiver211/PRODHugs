@@ -233,7 +233,7 @@ watch([oldPassword, newPassword, newPasswordConfirm, code], () => {
     </div>
     <div v-if="!telegramLinked">
       <div v-if="telegramPolling">
-        <p>Нажми «Запустить» в чате с ботом.</p>
+        <p>Нажми «Запустить», затем «Привязать Telegram» в чате с ботом.</p>
         <a
           v-if="botUrl"
           class="mr-5 text-primary"

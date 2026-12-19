@@ -176,19 +176,10 @@ func (b *Bot) handleStart(ctx context.Context, bot *tgbot.Bot, msg *tgmodels.Mes
 
 	token := strings.TrimSpace(parts[1])
 
-	// Handle login_ prefixed tokens for Telegram login flow
-	if strings.HasPrefix(token, "login_") {
-		b.handleLoginStart(ctx, bot, msg, strings.TrimPrefix(token, "login_"))
-		return
-	}
+	b.askConfirmation(ctx, bot, chatID, token)
+}
 
-	// Original account-linking flow
-	userID, ok := b.linkStore.ConsumeToken(token)
-	if !ok {
-		b.reply(ctx, bot, chatID, "Ссылка недействительна или истекла. Попробуй снова через настройки приложения")
-		return
-	}
-
+func (b *Bot) linkConfirmed(ctx context.Context, bot *tgbot.Bot, chatID int64, userID uuid.UUID) {
 	taken, err := b.userRepo.IsTelegramIDTaken(ctx, chatID, userID)
 	if err != nil {
 		b.logger.Error("telegram bot: failed to check telegram_id", "error_kind", telegramErrorKind(err))
@@ -209,29 +200,9 @@ func (b *Bot) handleStart(ctx context.Context, bot *tgbot.Bot, msg *tgmodels.Mes
 	b.reply(ctx, bot, chatID, "✅ Аккаунт привязан! Теперь ты не пропустишь обнимашки от любимых продовцев")
 }
 
-func (b *Bot) handleLoginStart(ctx context.Context, bot *tgbot.Bot, msg *tgmodels.Message, botToken string) {
-	chatID := msg.Chat.ID
-
-	if b.loginStore == nil || b.loginSvc == nil {
-		b.reply(ctx, bot, chatID, "Вход через Telegram временно недоступен")
-		return
-	}
-
-	pollToken, ok := b.loginStore.ConsumeBotToken(botToken)
-	if !ok {
-		b.reply(ctx, bot, chatID, "Ссылка недействительна или истекла. Попробуй снова")
-		return
-	}
-
-	// Build Telegram user info from the message sender
-	info := &TelegramUserInfo{
-		TelegramID: chatID,
-		FirstName:  msg.From.FirstName,
-		LastName:   msg.From.LastName,
-	}
-	if msg.From.Username != "" {
-		info.Username = msg.From.Username
-	}
+func (b *Bot) loginConfirmed(ctx context.Context, bot *tgbot.Bot, sender tgmodels.User, pollToken string) {
+	chatID := sender.ID
+	info := &TelegramUserInfo{TelegramID: chatID, Username: sender.Username, FirstName: sender.FirstName, LastName: sender.LastName}
 
 	// Attempt login/registration via the service
 	user, err := b.loginSvc.LoginViaTelegram(ctx, info)
@@ -270,6 +241,11 @@ func (b *Bot) handleCallback(ctx context.Context, bot *tgbot.Bot, cb *tgmodels.C
 	}
 	data := cb.Data
 	chatID := cb.Message.Message.Chat.ID
+
+	if strings.HasPrefix(data, "tg:") {
+		b.confirm(ctx, bot, cb)
+		return
+	}
 
 	var action, hugIDStr string
 	if strings.HasPrefix(data, "accept:") {
