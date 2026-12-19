@@ -142,7 +142,7 @@ func (n *Notifier) NotifyHugDeclined(ctx context.Context, giverID, receiverID uu
 	}
 
 	verb := genderVerb(receiver.Gender, "отклонил", "отклонила", "отклонил(а)")
-	n.sendToUser(ctx, giverID, fmt.Sprintf("😔 <b>%s</b> %s объятие", displayName(receiver), verb))
+	n.sendToUser(ctx, giverID, fmt.Sprintf("😔 <b>%s</b> %s объятие", html.EscapeString(displayName(receiver)), verb))
 }
 
 // NotifyHugCancelled notifies the receiver that the hug request was cancelled.
@@ -154,7 +154,7 @@ func (n *Notifier) NotifyHugCancelled(ctx context.Context, receiverID, giverID u
 	}
 
 	verb := genderVerb(giver.Gender, "отменил", "отменила", "отменил(а)")
-	n.sendToUser(ctx, receiverID, fmt.Sprintf("❌ <b>%s</b> %s запрос на объятие", displayName(giver), verb))
+	n.sendToUser(ctx, receiverID, fmt.Sprintf("❌ <b>%s</b> %s запрос на объятие", html.EscapeString(displayName(giver)), verb))
 }
 
 func (n *Notifier) sendToUser(ctx context.Context, userID uuid.UUID, text string) {
