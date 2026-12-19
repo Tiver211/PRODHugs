@@ -80,6 +80,10 @@ func (s *service) AdminUpdateSpecialTag(ctx context.Context, id uuid.UUID, speci
 }
 
 func (s *service) AdminDeleteUser(ctx context.Context, id uuid.UUID) error {
+	// ON DELETE CASCADE removes the refresh rows, so revoke cached sessions first.
+	if err := s.RevokeAllUserRefreshTokens(ctx, id); err != nil {
+		return err
+	}
 	return s.repo.AdminDeleteUser(ctx, id)
 }
 

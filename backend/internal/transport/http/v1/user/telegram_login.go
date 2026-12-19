@@ -3,6 +3,9 @@ package user
 import (
 	"context"
 	"fmt"
+	"github.com/google/uuid"
+	"go-service-template/internal/models"
+	"go-service-template/internal/transport/http/authctx"
 
 	"go-service-template/internal/telegram"
 	v1 "go-service-template/internal/transport/http/v1"
@@ -73,7 +76,9 @@ func (h *UserHandler) PollTelegramLogin(ctx context.Context, req v1.PollTelegram
 			}}, nil
 		}
 
-		accessToken, _, err := h.jwtManager.GenerateAccessToken(u.ID, u.Role)
+		device, _ := ctx.Value(authctx.DeviceKey).(string)
+		session := models.AccountSession{ID: uuid.New(), Device: device, LoginMethod: "telegram"}
+		accessToken, _, err := h.jwtManager.GenerateSessionToken(u.ID, u.Role, session.ID)
 		if err != nil {
 			return nil, fmt.Errorf("generate access token: %w", err)
 		}
@@ -83,7 +88,7 @@ func (h *UserHandler) PollTelegramLogin(ctx context.Context, req v1.PollTelegram
 			return nil, fmt.Errorf("generate refresh token: %w", err)
 		}
 
-		if err := h.svc.SaveRefreshToken(ctx, jti, u.ID, expUnix); err != nil {
+		if err := h.svc.SaveRefreshToken(ctx, jti, u.ID, expUnix, session); err != nil {
 			return nil, fmt.Errorf("persist refresh token: %w", err)
 		}
 

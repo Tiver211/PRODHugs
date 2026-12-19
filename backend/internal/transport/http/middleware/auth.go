@@ -3,6 +3,7 @@ package middleware
 import (
 	"context"
 	"fmt"
+	"github.com/google/uuid"
 	"go-service-template/internal/jwt"
 	"go-service-template/internal/transport/http/authctx"
 	"strings"
@@ -34,7 +35,7 @@ func NewAuthenticator(jwtManager *jwt.Manager) openapi3filter.AuthenticationFunc
 		}
 		tokenString := strings.TrimPrefix(authHeader, "Bearer ")
 
-		userID, userRole, tokenType, _, _, err := jwtManager.ParseToken(tokenString)
+		userID, userRole, tokenType, session, _, err := jwtManager.ParseToken(tokenString)
 		if err != nil {
 			return fmt.Errorf("invalid token: %w", err)
 		}
@@ -43,6 +44,19 @@ func NewAuthenticator(jwtManager *jwt.Manager) openapi3filter.AuthenticationFunc
 			return fmt.Errorf("invalid token type: expected access token")
 		}
 
+		sid, parseErr := uuid.Parse(session)
+		if jwtManager.SessionActive != nil {
+			if parseErr != nil {
+				return fmt.Errorf("invalid session token")
+			}
+			active, err := jwtManager.SessionActive(input.RequestValidationInput.Request.Context(), userID, sid)
+			if err != nil {
+				return fmt.Errorf("session lookup unavailable")
+			}
+			if !active {
+				return fmt.Errorf("session token revoked")
+			}
+		}
 		requiredScopes := input.Scopes
 
 		if len(requiredScopes) > 0 {
@@ -62,8 +76,45 @@ func NewAuthenticator(jwtManager *jwt.Manager) openapi3filter.AuthenticationFunc
 		ctxWithUser := context.WithValue(req.Context(), authctx.UserIDContextKey, userID)
 		ctxWithUser = context.WithValue(ctxWithUser, authctx.UserRoleContextKey, userRole)
 
-		*req = *req.WithContext(ctxWithUser)
+		*req = *req.WithContext(context.WithValue(ctxWithUser, authctx.SessionKey, sid))
 
 		return nil
 	}
+}
+
+// Keep coarse device labels only. Raw user agents never enter session storage.
+func deviceLabel(ua string) string {
+	os := ""
+	switch {
+	case strings.Contains(ua, "iPhone"):
+		os = "iPhone"
+	case strings.Contains(ua, "iPad"):
+		os = "iPad"
+	case strings.Contains(ua, "Android"):
+		os = "Android"
+	case strings.Contains(ua, "Windows"):
+		os = "Windows"
+	case strings.Contains(ua, "Macintosh"):
+		os = "macOS"
+	case strings.Contains(ua, "Linux"):
+		os = "Linux"
+	}
+	browser := ""
+	switch {
+	case strings.Contains(ua, "Edg/"):
+		browser = "Edge"
+	case strings.Contains(ua, "Firefox/") || strings.Contains(ua, "FxiOS/"):
+		browser = "Firefox"
+	case strings.Contains(ua, "Chrome/") || strings.Contains(ua, "CriOS/"):
+		browser = "Chrome"
+	case strings.Contains(ua, "Safari/"):
+		browser = "Safari"
+	}
+	if browser == "" {
+		return os
+	}
+	if os == "" {
+		return browser
+	}
+	return browser + " · " + os
 }

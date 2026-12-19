@@ -1,7 +1,9 @@
 package middleware
 
 import (
+	"context"
 	"fmt"
+	"go-service-template/internal/transport/http/authctx"
 	"net/http"
 	"strings"
 
@@ -62,5 +64,16 @@ func openAPIValidationFor(swagger *openapi3.T, jwtManager *jwt.Manager) echo.Mid
 		},
 	}
 
-	return oapimiddleware.OapiRequestValidatorWithOptions(swagger, validatorOptions)
+	validate := oapimiddleware.OapiRequestValidatorWithOptions(swagger, validatorOptions)
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		handler := validate(next)
+		return func(c echo.Context) error {
+			switch c.Path() {
+			case "/api/v1/auth/login", "/api/v1/auth/telegram/poll", "/api/v1/auth/telegram/miniapp":
+				req := c.Request()
+				c.SetRequest(req.WithContext(context.WithValue(req.Context(), authctx.DeviceKey, deviceLabel(req.UserAgent()))))
+			}
+			return handler(c)
+		}
+	}
 }

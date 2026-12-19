@@ -2,6 +2,7 @@ package user
 
 import (
 	"context"
+	"github.com/google/uuid"
 	v1 "go-service-template/internal/transport/http/v1"
 	"net/http"
 	"time"
@@ -82,11 +83,6 @@ func (h *UserHandler) RefreshToken(ctx context.Context, req v1.RefreshTokenReque
 		}, nil
 	}
 
-	accessToken, _, err := h.jwtManager.GenerateAccessToken(u.ID, u.Role)
-	if err != nil {
-		return nil, err
-	}
-
 	// Rotate refresh token
 	newRefreshToken, newJTI, newExpUnix, err := h.jwtManager.GenerateRefreshToken(u.ID)
 	if err != nil {
@@ -97,12 +93,16 @@ func (h *UserHandler) RefreshToken(ctx context.Context, req v1.RefreshTokenReque
 	if err != nil {
 		return nil, err
 	}
-	if !rotated {
+	if rotated == uuid.Nil {
 		return v1.RefreshToken401JSONResponse{UnauthorizedJSONResponse: v1.UnauthorizedJSONResponse{
 			Message: "refresh token revoked", Code: v1.INVALIDCREDENTIALS,
 		}}, nil
 	}
 
+	accessToken, _, err := h.jwtManager.GenerateSessionToken(u.ID, u.Role, rotated)
+	if err != nil {
+		return nil, err
+	}
 	cookie := makeRefreshCookie(newRefreshToken, h.jwtManager.RefreshTokenDuration(), h.cookieSecure)
 	cookieStr := cookie.String()
 

@@ -90,11 +90,15 @@ type PasswordCode struct {
 }
 
 type RefreshToken struct {
-	Jti       string
-	UserID    uuid.UUID
-	ExpiresAt pgtype.Timestamptz
-	RevokedAt pgtype.Timestamptz
-	CreatedAt pgtype.Timestamptz
+	Jti              string
+	UserID           uuid.UUID
+	ExpiresAt        pgtype.Timestamptz
+	RevokedAt        pgtype.Timestamptz
+	CreatedAt        pgtype.Timestamptz
+	SessionID        uuid.UUID
+	SessionStartedAt pgtype.Timestamptz
+	Device           string
+	LoginMethod      string
 }
 
 type SudokuCaptcha struct {

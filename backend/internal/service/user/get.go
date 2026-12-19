@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go-service-template/internal/errorz"
 	"go-service-template/internal/models"
+	"go-service-template/internal/transport/http/authctx"
 	"go-service-template/pkg/crypto"
 
 	"github.com/google/uuid"
@@ -28,7 +29,9 @@ func (s *service) Login(ctx context.Context, username string, password string) (
 		return nil, "", "", errorz.ErrUserBanned
 	}
 
-	accessToken, _, err := s.jwtManager.GenerateAccessToken(u.ID, u.Role)
+	device, _ := ctx.Value(authctx.DeviceKey).(string)
+	session := models.AccountSession{ID: uuid.New(), Device: device, LoginMethod: "password"}
+	accessToken, _, err := s.jwtManager.GenerateSessionToken(u.ID, u.Role, session.ID)
 	if err != nil {
 		return nil, "", "", fmt.Errorf("failed to generate access token: %w", err)
 	}
@@ -38,7 +41,7 @@ func (s *service) Login(ctx context.Context, username string, password string) (
 		return nil, "", "", fmt.Errorf("failed to generate refresh token: %w", err)
 	}
 
-	if err := s.refreshTokenRepo.SaveRefreshToken(ctx, jti, u.ID, expUnix); err != nil {
+	if err := s.refreshTokenRepo.SaveRefreshToken(ctx, jti, u.ID, expUnix, session); err != nil {
 		return nil, "", "", fmt.Errorf("failed to persist refresh token: %w", err)
 	}
 

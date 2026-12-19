@@ -7,6 +7,8 @@ package authctx
 type contextKey string
 
 const (
+	SessionKey         contextKey = "session"
+	DeviceKey          contextKey = "device"
 	UserIDContextKey   contextKey = "user_id"
 	UserRoleContextKey contextKey = "user_role"
 )
