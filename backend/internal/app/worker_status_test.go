@@ -28,3 +28,20 @@ func TestWorkerStatusReadinessTracksFailures(t *testing.T) {
 		t.Fatal("worker success timestamp was not recorded")
 	}
 }
+
+func TestWorkerStatusReadinessAllowsDisabledTelegram(t *testing.T) {
+	status := &WorkerStatus{}
+	status.setLockHeld(true)
+	status.jobSucceeded()
+	if !status.Ready() {
+		t.Fatal("worker with disabled Telegram should be ready without polling")
+	}
+	status.setTelegramRequired(true)
+	if status.Ready() {
+		t.Fatal("worker with enabled Telegram must wait for polling")
+	}
+	status.setTelegramPolling(true)
+	if !status.Ready() {
+		t.Fatal("worker with enabled Telegram should be ready after polling starts")
+	}
+}

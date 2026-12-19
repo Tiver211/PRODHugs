@@ -9,17 +9,19 @@ import (
 // Timestamps are Unix nanoseconds and remain zero until the corresponding
 // operation has completed successfully.
 type WorkerStatus struct {
-	lockHeld      atomic.Bool
-	telegram      atomic.Bool
-	lastJobOK     atomic.Int64
-	lastJobFailed atomic.Int64
+	lockHeld         atomic.Bool
+	telegramRequired atomic.Bool
+	telegram         atomic.Bool
+	lastJobOK        atomic.Int64
+	lastJobFailed    atomic.Int64
 }
 
 type WorkerStatusSnapshot struct {
-	LockHeld        bool
-	TelegramPolling bool
-	LastJobSuccess  time.Time
-	LastJobFailure  time.Time
+	LockHeld         bool
+	TelegramRequired bool
+	TelegramPolling  bool
+	LastJobSuccess   time.Time
+	LastJobFailure   time.Time
 }
 
 func (s *WorkerStatus) Snapshot() WorkerStatusSnapshot {
@@ -27,10 +29,11 @@ func (s *WorkerStatus) Snapshot() WorkerStatusSnapshot {
 		return WorkerStatusSnapshot{}
 	}
 	return WorkerStatusSnapshot{
-		LockHeld:        s.lockHeld.Load(),
-		TelegramPolling: s.telegram.Load(),
-		LastJobSuccess:  unixNanoTime(s.lastJobOK.Load()),
-		LastJobFailure:  unixNanoTime(s.lastJobFailed.Load()),
+		LockHeld:         s.lockHeld.Load(),
+		TelegramRequired: s.telegramRequired.Load(),
+		TelegramPolling:  s.telegram.Load(),
+		LastJobSuccess:   unixNanoTime(s.lastJobOK.Load()),
+		LastJobFailure:   unixNanoTime(s.lastJobFailed.Load()),
 	}
 }
 
@@ -45,11 +48,12 @@ func unixNanoTime(value int64) time.Time {
 // and has completed a background job successfully without a newer failure.
 func (s *WorkerStatus) Ready() bool {
 	snapshot := s.Snapshot()
-	return snapshot.LockHeld && snapshot.TelegramPolling && !snapshot.LastJobSuccess.IsZero() &&
+	return snapshot.LockHeld && (!snapshot.TelegramRequired || snapshot.TelegramPolling) && !snapshot.LastJobSuccess.IsZero() &&
 		(snapshot.LastJobFailure.IsZero() || !snapshot.LastJobFailure.After(snapshot.LastJobSuccess))
 }
 
-func (s *WorkerStatus) setLockHeld(value bool)        { s.lockHeld.Store(value) }
-func (s *WorkerStatus) setTelegramPolling(value bool) { s.telegram.Store(value) }
-func (s *WorkerStatus) jobSucceeded()                 { s.lastJobOK.Store(time.Now().UnixNano()) }
-func (s *WorkerStatus) jobFailed()                    { s.lastJobFailed.Store(time.Now().UnixNano()) }
+func (s *WorkerStatus) setLockHeld(value bool)         { s.lockHeld.Store(value) }
+func (s *WorkerStatus) setTelegramRequired(value bool) { s.telegramRequired.Store(value) }
+func (s *WorkerStatus) setTelegramPolling(value bool)  { s.telegram.Store(value) }
+func (s *WorkerStatus) jobSucceeded()                  { s.lastJobOK.Store(time.Now().UnixNano()) }
+func (s *WorkerStatus) jobFailed()                     { s.lastJobFailed.Store(time.Now().UnixNano()) }

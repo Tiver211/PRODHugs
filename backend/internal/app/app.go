@@ -168,6 +168,7 @@ func New(ctx context.Context, cfg *config.Config, l *slog.Logger) (*App, error) 
 	tgLoginStore := telegram.NewLoginStore(a.valkey)
 	tgBot := telegram.NewBot(tgClient, tgLinkStore, userRepo, hugService, a.l, a.valkey)
 	a.workerTelegramEnabled = tgBot.Enabled()
+	a.workerStatus.setTelegramRequired(a.workerTelegramEnabled)
 	tgNotifier := telegram.NewNotifier(tgClient, tgBot, userRepo, a.l)
 
 	// Telegram link store for user service (generating deep-link tokens)
