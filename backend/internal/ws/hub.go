@@ -2,6 +2,10 @@ package ws
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"os"
 	"sync"
 	"time"
 
@@ -133,7 +137,9 @@ func (h *Hub) HandleWS(c echo.Context) error {
 
 		// Only application pongs renew liveness. A live socket must still
 		// reauthenticate when its access token expires.
-		readPongs(ws, expires, readTimeout)
+		reason, pongs := readPongs(ws, expires, readTimeout)
+		slog.Info("websocket closed", "component", "ws", "close_reason", reason,
+			"pong_count", pongs, "request_id", c.Response().Header().Get(echo.HeaderXRequestID))
 
 		// Unregister BEFORE closing the channel to prevent Broadcast/SendToUser
 		// from sending on a closed channel (which would panic).
@@ -145,21 +151,35 @@ func (h *Hub) HandleWS(c echo.Context) error {
 	return nil
 }
 
-func readPongs(ws *websocket.Conn, expires time.Time, timeout time.Duration) {
+func readPongs(ws *websocket.Conn, expires time.Time, timeout time.Duration) (string, int) {
 	deadline := time.Now().Add(timeout)
+	pongs := 0
 	for {
-		if expires.Before(deadline) {
+		reason := "pong_timeout"
+		if !expires.After(deadline) {
 			deadline = expires
+			reason = "access_expired"
 		}
-		if !time.Now().Before(deadline) || ws.SetReadDeadline(deadline) != nil {
-			return
+		if !time.Now().Before(deadline) {
+			return reason, pongs
+		}
+		if ws.SetReadDeadline(deadline) != nil {
+			return "deadline_error", pongs
 		}
 		var payload []byte
 		if err := websocket.Message.Receive(ws, &payload); err != nil {
-			return
+			switch {
+			case errors.Is(err, os.ErrDeadlineExceeded):
+				return reason, pongs
+			case errors.Is(err, io.EOF):
+				return "peer_closed", pongs
+			default:
+				return "read_error", pongs
+			}
 		}
 		var heartbeat wsHeartbeatMessage
 		if json.Unmarshal(payload, &heartbeat) == nil && heartbeat.Type == "pong" {
+			pongs++
 			deadline = time.Now().Add(timeout)
 		}
 	}

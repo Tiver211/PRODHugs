@@ -83,7 +83,14 @@ func TestOnlyPongsExtendDeadline(t *testing.T) {
 			elapsed := make(chan time.Duration, 1)
 			conn := dialTestWS(t, websocket.Handler(func(ws *websocket.Conn) {
 				start := time.Now()
-				readPongs(ws, start.Add(3*timeout), timeout)
+				reason, count := readPongs(ws, start.Add(3*timeout), timeout)
+				if payload == `{"type":"pong"}` {
+					if reason != "access_expired" || count == 0 {
+						t.Errorf("valid heartbeat: %s (%d)", reason, count)
+					}
+				} else if reason != "pong_timeout" || count != 0 {
+					t.Errorf("invalid heartbeat: %s (%d)", reason, count)
+				}
 				elapsed <- time.Since(start)
 			}))
 			tick := time.NewTicker(40 * time.Millisecond)
