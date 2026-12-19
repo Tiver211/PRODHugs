@@ -150,6 +150,9 @@ func (b *Bot) handleUpdate(ctx context.Context, bot *tgbot.Bot, update *tgmodels
 }
 
 func (b *Bot) handleStart(ctx context.Context, bot *tgbot.Bot, msg *tgmodels.Message) {
+	if msg.Chat.Type != "private" || msg.From == nil || msg.From.ID != msg.Chat.ID {
+		return
+	}
 	chatID := msg.Chat.ID
 
 	parts := strings.SplitN(msg.Text, " ", 2)
@@ -251,7 +254,7 @@ func friendlyLoginError(err error) string {
 }
 
 func (b *Bot) handleCallback(ctx context.Context, bot *tgbot.Bot, cb *tgmodels.CallbackQuery) {
-	if cb.Message.Message == nil {
+	if cb.Message.Message == nil || cb.Message.Message.Chat.Type != "private" || cb.From.ID != cb.Message.Message.Chat.ID {
 		b.answerCallback(ctx, bot, cb.ID, "Сообщение недоступно")
 		return
 	}

@@ -146,8 +146,9 @@ func TestInvitationEdit(t *testing.T) {
 					ID:   "test",
 					Data: "accept:" + hugID.String(),
 					Message: tgmodels.MaybeInaccessibleMessage{
-						Message: &tgmodels.Message{ID: 42, Chat: tgmodels.Chat{ID: 22}},
+						Message: &tgmodels.Message{ID: 42, Chat: tgmodels.Chat{ID: 22, Type: "private"}, From: &tgmodels.User{ID: 22}},
 					},
+					From: tgmodels.User{ID: 22},
 				})
 				if answers != 1 || sends != 0 {
 					t.Error("expected only callback acknowledgement and edit")

@@ -74,22 +74,22 @@ func (c *Client) call(method string, params url.Values) error {
 
 	resp, err := c.httpClient.Post(apiURL, "application/x-www-form-urlencoded", strings.NewReader(params.Encode()))
 	if err != nil {
-		return fmt.Errorf("telegram %s: %w", method, err)
+		return fmt.Errorf("telegram %s request failed", method)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return fmt.Errorf("telegram %s: failed to read response: %w", method, err)
+		return fmt.Errorf("telegram %s response unavailable", method)
 	}
 
 	var tResp telegramResponse
 	if err := json.Unmarshal(body, &tResp); err != nil {
-		return fmt.Errorf("telegram %s: failed to decode response: %w", method, err)
+		return fmt.Errorf("telegram %s response invalid", method)
 	}
 
 	if !tResp.OK {
-		return fmt.Errorf("telegram %s: %s", method, tResp.Description)
+		return fmt.Errorf("telegram %s API request rejected", method)
 	}
 
 	return nil

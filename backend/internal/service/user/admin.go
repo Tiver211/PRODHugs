@@ -36,7 +36,11 @@ func (s *service) SearchUsersAdmin(ctx context.Context, query string, limit, off
 }
 
 func (s *service) BanUser(ctx context.Context, id uuid.UUID) (*models.User, error) {
-	return s.repo.BanUser(ctx, id)
+	u, err := s.repo.BanUser(ctx, id)
+	if err == nil {
+		err = s.RevokeAllUserRefreshTokens(ctx, id)
+	}
+	return u, err
 }
 
 func (s *service) UnbanUser(ctx context.Context, id uuid.UUID) (*models.User, error) {
@@ -57,7 +61,10 @@ func (s *service) AdminUpdatePassword(ctx context.Context, id uuid.UUID, newPass
 		return fmt.Errorf("failed to hash password: %w", err)
 	}
 
-	return s.repo.AdminUpdatePassword(ctx, id, hash)
+	if err := s.repo.AdminUpdatePassword(ctx, id, hash); err != nil {
+		return err
+	}
+	return s.RevokeAllUserRefreshTokens(ctx, id)
 }
 
 func (s *service) AdminUpdateDisplayName(ctx context.Context, id uuid.UUID, displayName *string) (*models.User, error) {
