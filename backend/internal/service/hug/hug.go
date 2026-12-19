@@ -498,17 +498,7 @@ func (s *service) UpgradeCooldown(ctx context.Context, payerID, otherUserID uuid
 	err := s.tx.RunInTx(ctx, func(txCtx context.Context) error {
 		// Ensure and lock the shared cooldown before charging. This makes the
 		// affordability decision and reduction atomic under concurrent upgrades.
-		cooldown, err := s.hugRepo.GetCooldown(txCtx, payerID, otherUserID)
-		if err != nil {
-			return err
-		}
-		if cooldown == nil {
-			_, err = s.hugRepo.UpsertCooldown(txCtx, payerID, otherUserID, defaultCooldownSeconds)
-			if err != nil {
-				return err
-			}
-		}
-		cooldown, err = s.hugRepo.LockCooldown(txCtx, payerID, otherUserID)
+		cooldown, err := s.hugRepo.LockUpgradeCooldown(txCtx, payerID, otherUserID, defaultCooldownSeconds)
 		if err != nil {
 			return err
 		}

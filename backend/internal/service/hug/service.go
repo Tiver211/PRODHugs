@@ -27,7 +27,7 @@ type hugRepo interface {
 	HasPendingHugForPair(ctx context.Context, giverID, receiverID uuid.UUID) (bool, error)
 	CheckSuggestEligibility(ctx context.Context, giverID, receiverID uuid.UUID) (outgoingCount int32, pairPending, reversePending bool, err error)
 	LockUsersForHug(ctx context.Context, giverID, receiverID uuid.UUID) error
-	LockCooldown(ctx context.Context, userA, userB uuid.UUID) (*models.HugCooldown, error)
+	LockUpgradeCooldown(ctx context.Context, userA, userB uuid.UUID, seconds int32) (*models.HugCooldown, error)
 	GetCooldown(ctx context.Context, userA, userB uuid.UUID) (*models.HugCooldown, error)
 	UpsertCooldown(ctx context.Context, userA, userB uuid.UUID, cooldownSeconds int32) (*models.HugCooldown, error)
 	ReduceCooldown(ctx context.Context, userA, userB uuid.UUID, reduction int32) (*models.HugCooldown, error)

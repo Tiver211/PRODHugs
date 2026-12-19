@@ -76,8 +76,11 @@ func (r *repo) SetDeclineCooldown(ctx context.Context, userA, userB uuid.UUID, u
 	})
 }
 
-func (r *repo) LockCooldown(ctx context.Context, userA, userB uuid.UUID) (*models.HugCooldown, error) {
+func (r *repo) LockUpgradeCooldown(ctx context.Context, userA, userB uuid.UUID, seconds int32) (*models.HugCooldown, error) {
 	q := repository.Queries(ctx, r.q)
+	if err := q.EnsureUpgradeCooldown(ctx, storage.EnsureUpgradeCooldownParams{Column1: userA, Column2: userB, CooldownSeconds: seconds}); err != nil {
+		return nil, err
+	}
 	c, err := q.LockCooldown(ctx, storage.LockCooldownParams{Column1: userA, Column2: userB})
 	if err != nil {
 		if err == pgx.ErrNoRows {

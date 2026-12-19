@@ -45,3 +45,8 @@ FROM hug_cooldowns
 WHERE user_a_id = LEAST($1::UUID, $2::UUID)
   AND user_b_id = GREATEST($1::UUID, $2::UUID)
 FOR UPDATE;
+
+-- name: EnsureUpgradeCooldown :exec
+INSERT INTO hug_cooldowns (user_a_id, user_b_id, cooldown_seconds, last_hug_at)
+VALUES (LEAST($1::UUID, $2::UUID), GREATEST($1::UUID, $2::UUID), $3, '2000-01-01'::timestamptz)
+ON CONFLICT (user_a_id, user_b_id) DO NOTHING;

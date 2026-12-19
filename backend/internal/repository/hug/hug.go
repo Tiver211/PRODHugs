@@ -16,6 +16,12 @@ import (
 func (r *repo) InsertHug(ctx context.Context, giverID, receiverID uuid.UUID, status, hugType string, comment *string) (*models.Hug, error) {
 	q := repository.Queries(ctx, r.q)
 
+	// An expired suggestion may still occupy the partial index until the next worker tick.
+	if status == models.HugStatusPending {
+		if err := q.ExpireStaleSuggestion(ctx, storage.ExpireStaleSuggestionParams{GiverID: giverID, ReceiverID: receiverID}); err != nil {
+			return nil, err
+		}
+	}
 	params := storage.InsertHugParams{
 		GiverID:    giverID,
 		ReceiverID: receiverID,
