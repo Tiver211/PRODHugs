@@ -61,6 +61,10 @@ func Access(logger *slog.Logger) echo.MiddlewareFunc {
 			if err != nil {
 				c.Error(err)
 			}
+			if summary, ok := c.Get(socketKey).(socketSummary); ok && c.Get(kindKey) == nil {
+				summary.log(logger, c.Request(), id, time.Since(start))
+				return nil
+			}
 			kind, _ := c.Get(kindKey).(string)
 			operation, _ := c.Get(operationKey).(string)
 			logRequest(logger, c.Request(), route, id, c.Response().Status, time.Since(start), kind, operation)
@@ -121,6 +125,9 @@ func logRequest(logger *slog.Logger, r *http.Request, route, id string, status i
 	}
 	if kind != "" {
 		attrs = append(attrs, slog.String("error_kind", kind))
+	}
+	if route != "/readyz" && route != "/api/v1/ping" {
+		logger = clientLogger(logger, r, r.Header.Get(ClientHeader))
 	}
 	logger.LogAttrs(r.Context(), level, msg, attrs...)
 }

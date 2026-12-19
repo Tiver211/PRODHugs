@@ -14,6 +14,8 @@ import (
 	"go-service-template/pkg/crypto"
 )
 
+var buildSHA = "local"
+
 func main() {
 	logger := setupLogger()
 
@@ -63,7 +65,7 @@ func setupLogger() *slog.Logger {
 		Level:     slog.LevelDebug,
 	})
 
-	logger := slog.New(handler)
+	logger := slog.New(handler).With("backend_version", buildSHA[:min(12, len(buildSHA))])
 	slog.SetDefault(logger)
 	return logger
 }

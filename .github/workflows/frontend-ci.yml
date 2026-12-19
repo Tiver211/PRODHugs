@@ -89,6 +89,7 @@ jobs:
           context: ./frontend
           pull: true
           push: true
+          build-args: BUILD_SHA=${{ github.sha }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha

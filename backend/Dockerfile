@@ -12,9 +12,10 @@ COPY . .
 
 ENV GOCACHE=/root/.cache/go-build
 ENV CGO_ENABLED=0
+ARG BUILD_SHA=local
 RUN --mount=type=cache,target="/root/.cache/go-build" \
     --mount=type=cache,target="/go/pkg/mod" \
-    go build -ldflags="-s -w" -o service ./cmd/
+    go build -ldflags="-s -w -X main.buildSHA=${BUILD_SHA}" -o service ./cmd/
 
 FROM scratch AS runner
 

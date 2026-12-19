@@ -1,3 +1,4 @@
+import { clientHeaders } from './clientInfo'
 import { ref } from 'vue'
 
 export const accessToken = ref<string | null>(null)
@@ -22,6 +23,7 @@ export async function refreshAccessToken(): Promise<string | null> {
 
   refreshPromise = fetch('/api/v1/auth/refresh', {
     method: 'POST',
+    headers: clientHeaders(),
     credentials: 'include',
   })
     .then(async (res) => {

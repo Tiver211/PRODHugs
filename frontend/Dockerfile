@@ -6,7 +6,8 @@ COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 
 COPY . .
-RUN bun run build-only
+ARG BUILD_SHA
+RUN VITE_BUILD_SHA="$BUILD_SHA" bun run build-only
 
 FROM nginx:alpine AS runner
 
