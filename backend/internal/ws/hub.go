@@ -1,6 +1,7 @@
 package ws
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -87,12 +88,29 @@ func (h *Hub) HandleWS(c echo.Context) error {
 			return
 		}
 
-		userID, role, tokenType, _, exp, err := h.jwtManager.ParseToken(authMsg.Token)
+		userID, role, tokenType, session, exp, err := h.jwtManager.ParseToken(authMsg.Token)
 		if err != nil || tokenType != "access" {
 			reason = "auth_rejected"
 			return
 		}
 
+		sid, parseErr := uuid.Parse(session)
+		valid := func() bool {
+			if h.jwtManager.SessionActive == nil {
+				return true
+			}
+			if parseErr != nil {
+				return false
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			ok, err := h.jwtManager.SessionActive(ctx, userID, sid)
+			return err == nil && ok
+		}
+		if !valid() {
+			reason = "session_inactive"
+			return
+		}
 		expires := time.Unix(exp, 0)
 
 		cl := &client{
@@ -113,27 +131,39 @@ func (h *Hub) HandleWS(c echo.Context) error {
 
 		// Write pump: sends queued messages and periodic keepalive pings.
 		done := make(chan struct{})
+		// Read after done is closed, so the two pumps never race on reason.
+		var writerReason string
 		go func() {
 			defer close(done)
 			defer func() { _ = ws.Close() }()
 			pingTicker := time.NewTicker(pingInterval)
 			defer pingTicker.Stop()
+			check := time.NewTicker(5 * time.Second)
+			defer check.Stop()
 			pingPayload := []byte(`{"type":"ping"}`)
 
 			for {
 				select {
+				case <-check.C:
+					if !valid() {
+						writerReason = "session_inactive"
+						return
+					}
 				case msg, ok := <-cl.send:
 					if !ok {
 						return // channel closed
 					}
 					if !time.Now().Before(expires) {
+						writerReason = "access_expired"
 						return
 					}
 					if err := writeWS(ws, msg); err != nil {
+						writerReason = "write_error"
 						return
 					}
 				case <-pingTicker.C:
 					if err := writeWS(ws, pingPayload); err != nil {
+						writerReason = "write_error"
 						return
 					}
 				}
@@ -149,6 +179,9 @@ func (h *Hub) HandleWS(c echo.Context) error {
 		h.unregister(cl)
 		close(cl.send)
 		<-done
+		if writerReason != "" {
+			reason = writerReason
+		}
 	}).ServeHTTP(c.Response(), c.Request())
 
 	return nil

@@ -117,12 +117,15 @@ func (s *service) ChangePassword(ctx context.Context, id uuid.UUID, oldPassword,
 	return s.RevokeAllUserRefreshTokens(ctx, id)
 }
 
-func (s *service) SaveRefreshToken(ctx context.Context, jti string, userID uuid.UUID, expiresAtUnix int64) error {
-	return s.refreshTokenRepo.SaveRefreshToken(ctx, jti, userID, expiresAtUnix)
+func (s *service) SaveRefreshToken(ctx context.Context, jti string, userID uuid.UUID, expiresAtUnix int64, session models.AccountSession) error {
+	return s.refreshTokenRepo.SaveRefreshToken(ctx, jti, userID, expiresAtUnix, session)
 }
 
-func (s *service) IsRefreshTokenActive(ctx context.Context, jti string) (bool, error) {
-	return s.refreshTokenRepo.IsRefreshTokenActive(ctx, jti)
+func (s *service) ListSessions(ctx context.Context, id uuid.UUID) ([]models.AccountSession, error) {
+	return s.refreshTokenRepo.ListSessions(ctx, id)
+}
+func (s *service) RevokeSession(ctx context.Context, id, sid uuid.UUID) error {
+	return s.refreshTokenRepo.RevokeSession(ctx, id, sid)
 }
 
 func (s *service) RevokeRefreshToken(ctx context.Context, jti string) error {
@@ -139,9 +142,9 @@ func (s *service) RevokeAllUserRefreshTokens(ctx context.Context, userID uuid.UU
 	return s.refreshTokenRepo.RevokeAllUserRefreshTokens(ctx, userID)
 }
 
-func (s *service) RotateRefreshToken(ctx context.Context, oldJTI, newJTI string, userID uuid.UUID, expiresAtUnix int64) (bool, error) {
+func (s *service) RotateRefreshToken(ctx context.Context, oldJTI, newJTI string, userID uuid.UUID, expiresAtUnix int64) (uuid.UUID, error) {
 	if s.refreshTokenRepo == nil {
-		return false, fmt.Errorf("refresh token repository is not configured")
+		return uuid.Nil, fmt.Errorf("refresh token repository is not configured")
 	}
 	return s.refreshTokenRepo.RotateRefreshToken(ctx, oldJTI, newJTI, userID, expiresAtUnix)
 }

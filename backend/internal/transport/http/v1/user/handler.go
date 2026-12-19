@@ -3,6 +3,7 @@ package user
 import (
 	"context"
 	"errors"
+	"go-service-template/internal/transport/http/authctx"
 	"time"
 
 	"go-service-template/internal/errorz"
@@ -26,11 +27,12 @@ type service interface {
 	ChangePassword(ctx context.Context, id uuid.UUID, oldPassword, newPassword string) error
 	GenerateLinkToken(ctx context.Context, userID uuid.UUID) (string, string, error)
 	UnlinkTelegram(ctx context.Context, userID uuid.UUID, password string) (*models.User, error)
-	SaveRefreshToken(ctx context.Context, jti string, userID uuid.UUID, expiresAtUnix int64) error
-	IsRefreshTokenActive(ctx context.Context, jti string) (bool, error)
+	SaveRefreshToken(ctx context.Context, jti string, userID uuid.UUID, expiresAtUnix int64, session models.AccountSession) error
+	ListSessions(context.Context, uuid.UUID) ([]models.AccountSession, error)
+	RevokeSession(context.Context, uuid.UUID, uuid.UUID) error
 	RevokeRefreshToken(ctx context.Context, jti string) error
 	RevokeAllUserRefreshTokens(ctx context.Context, userID uuid.UUID) error
-	RotateRefreshToken(ctx context.Context, oldJTI, newJTI string, userID uuid.UUID, expiresAtUnix int64) (bool, error)
+	RotateRefreshToken(ctx context.Context, oldJTI, newJTI string, userID uuid.UUID, expiresAtUnix int64) (uuid.UUID, error)
 	PromoteUser(ctx context.Context, id uuid.UUID, bid int32, message *string) (*models.User, error)
 	ListVIPUsers(ctx context.Context, viewerID uuid.UUID) ([]*models.User, error)
 	GenerateSudokuCaptcha(ctx context.Context, userID uuid.UUID) (uuid.UUID, [][]int, error)
@@ -89,7 +91,9 @@ func (h *UserHandler) TelegramMiniAppLogin(ctx context.Context, req v1.TelegramM
 		}
 		return nil, err
 	}
-	accessToken, _, err := h.jwtManager.GenerateAccessToken(u.ID, u.Role)
+	device, _ := ctx.Value(authctx.DeviceKey).(string)
+	session := models.AccountSession{ID: uuid.New(), Device: device, LoginMethod: "miniapp"}
+	accessToken, _, err := h.jwtManager.GenerateSessionToken(u.ID, u.Role, session.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +101,7 @@ func (h *UserHandler) TelegramMiniAppLogin(ctx context.Context, req v1.TelegramM
 	if err != nil {
 		return nil, err
 	}
-	if err := h.svc.SaveRefreshToken(ctx, jti, u.ID, expUnix); err != nil {
+	if err := h.svc.SaveRefreshToken(ctx, jti, u.ID, expUnix, session); err != nil {
 		return nil, err
 	}
 	cookieStr := makeRefreshCookie(refreshToken, h.jwtManager.RefreshTokenDuration(), h.cookieSecure).String()

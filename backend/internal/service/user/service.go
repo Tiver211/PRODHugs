@@ -67,15 +67,16 @@ type transactor interface {
 }
 
 type refreshTokenRepo interface {
-	SaveRefreshToken(ctx context.Context, jti string, userID uuid.UUID, expiresAtUnix int64) error
-	IsRefreshTokenActive(ctx context.Context, jti string) (bool, error)
+	SaveRefreshToken(ctx context.Context, jti string, userID uuid.UUID, expiresAtUnix int64, session models.AccountSession) error
+	ListSessions(context.Context, uuid.UUID) ([]models.AccountSession, error)
+	RevokeSession(context.Context, uuid.UUID, uuid.UUID) error
 	RevokeRefreshToken(ctx context.Context, jti string) error
 	RevokeAllUserRefreshTokens(ctx context.Context, userID uuid.UUID) error
-	RotateRefreshToken(ctx context.Context, oldJTI, newJTI string, userID uuid.UUID, expiresAtUnix int64) (bool, error)
+	RotateRefreshToken(ctx context.Context, oldJTI, newJTI string, userID uuid.UUID, expiresAtUnix int64) (uuid.UUID, error)
 }
 
 type jwtManager interface {
-	GenerateAccessToken(userID uuid.UUID, role string) (string, int64, error)
+	GenerateSessionToken(userID uuid.UUID, role string, sid uuid.UUID) (string, int64, error)
 	GenerateRefreshToken(userID uuid.UUID) (string, string, int64, error)
 	GenerateCaptchaToken(userID uuid.UUID) (string, error)
 	ParseCaptchaToken(tokenString string) (uuid.UUID, error)

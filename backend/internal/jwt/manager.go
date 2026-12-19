@@ -1,6 +1,7 @@
 package jwt
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 )
 
 type Manager struct {
+	SessionActive        func(context.Context, uuid.UUID, uuid.UUID) (bool, error)
 	secret               []byte
 	accessTokenDuration  time.Duration
 	refreshTokenDuration time.Duration
@@ -24,6 +26,11 @@ func NewManager(secret string, accessDuration, refreshDuration time.Duration) *M
 
 // GenerateAccessToken creates a short-lived JWT for API authentication.
 func (m *Manager) GenerateAccessToken(userID uuid.UUID, role string) (string, int64, error) {
+	return m.GenerateSessionToken(userID, role, uuid.New())
+}
+
+// GenerateSessionToken binds the access token to a stable, revocable session.
+func (m *Manager) GenerateSessionToken(userID uuid.UUID, role string, sid uuid.UUID) (string, int64, error) {
 	now := time.Now()
 	exp := now.Add(m.accessTokenDuration)
 
@@ -31,6 +38,7 @@ func (m *Manager) GenerateAccessToken(userID uuid.UUID, role string) (string, in
 		"sub":  userID.String(),
 		"role": role,
 		"type": "access",
+		"sid":  sid.String(),
 		"iat":  now.Unix(),
 		"exp":  exp.Unix(),
 	}
@@ -157,6 +165,9 @@ func (m *Manager) ParseToken(tokenString string) (uuid.UUID, string, string, str
 		}
 
 		jti, _ := claims["jti"].(string)
+		if tokenType == "access" {
+			jti, _ = claims["sid"].(string)
+		}
 
 		expFloat, ok := claims["exp"].(float64)
 		if !ok {
