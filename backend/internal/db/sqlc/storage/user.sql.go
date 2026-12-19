@@ -1163,6 +1163,66 @@ func (q *Queries) ListVIPUsers(ctx context.Context) ([]ListVIPUsersRow, error) {
 	return items, nil
 }
 
+const lockUserForUpdate = `-- name: LockUserForUpdate :one
+SELECT id, username, password, role, gender, banned_at, hug_slots, created_at, display_name, telegram_id, tag, special_tag, captcha_cooldown_until, captcha_type, promoted_until, promotion_message, promotion_bid, vip_remaining_seconds, vip_cooldown_until FROM users WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockUserForUpdate(ctx context.Context, id uuid.UUID) (User, error) {
+	row := q.db.QueryRow(ctx, lockUserForUpdate, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.Password,
+		&i.Role,
+		&i.Gender,
+		&i.BannedAt,
+		&i.HugSlots,
+		&i.CreatedAt,
+		&i.DisplayName,
+		&i.TelegramID,
+		&i.Tag,
+		&i.SpecialTag,
+		&i.CaptchaCooldownUntil,
+		&i.CaptchaType,
+		&i.PromotedUntil,
+		&i.PromotionMessage,
+		&i.PromotionBid,
+		&i.VipRemainingSeconds,
+		&i.VipCooldownUntil,
+	)
+	return i, err
+}
+
+const lockUsersForHug = `-- name: LockUsersForHug :many
+SELECT id FROM users WHERE id IN ($1, $2) ORDER BY id FOR UPDATE
+`
+
+type LockUsersForHugParams struct {
+	ID   uuid.UUID
+	ID_2 uuid.UUID
+}
+
+func (q *Queries) LockUsersForHug(ctx context.Context, arg LockUsersForHugParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockUsersForHug, arg.ID, arg.ID_2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const promoteUser = `-- name: PromoteUser :one
 UPDATE users
 SET promoted_until = $2, promotion_message = $3, promotion_bid = $4

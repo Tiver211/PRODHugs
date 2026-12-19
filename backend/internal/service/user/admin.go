@@ -77,31 +77,41 @@ func (s *service) AdminDeleteUser(ctx context.Context, id uuid.UUID) error {
 }
 
 func (s *service) ClearExpiredPromotions(ctx context.Context) (int64, error) {
-	vips, err := s.repo.ListVIPUsers(ctx, uuid.Nil)
+	var expiredCount int64
+	err := s.tx.RunInTx(ctx, func(txCtx context.Context) error {
+		vips, err := s.repo.ListVIPUsers(txCtx, uuid.Nil)
+		if err != nil {
+			return err
+		}
+		for i, u := range vips {
+			if i >= 3 {
+				break
+			}
+			locked, err := s.repo.LockForUpdate(txCtx, u.ID)
+			if err != nil {
+				return err
+			}
+			if locked.PromotedUntil == nil {
+				continue
+			}
+			newRemaining := locked.VipRemainingSeconds - 60
+			if newRemaining <= 0 {
+				if _, err = s.repo.AdminClearPromotion(txCtx, u.ID); err != nil {
+					return err
+				}
+				if _, err = s.repo.SetVipCooldown(txCtx, u.ID, time.Now().Add(6*time.Hour), 86400); err != nil {
+					return err
+				}
+				expiredCount++
+			} else if _, err = s.repo.UpdateVipBudget(txCtx, u.ID, newRemaining); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return 0, err
 	}
-
-	var expiredCount int64
-	for i, u := range vips {
-		// Only first 3 are considered active and lose time
-		if i < 3 {
-			newRemaining := u.VipRemainingSeconds - 60
-			if newRemaining <= 0 {
-				// Expired!
-				_, err := s.repo.AdminClearPromotion(ctx, u.ID)
-				if err == nil {
-					// Set 6h cooldown and reset budget for next time
-					_, _ = s.repo.SetVipCooldown(ctx, u.ID, time.Now().Add(6*time.Hour), 86400)
-					expiredCount++
-				}
-			} else {
-				// Deduct time
-				_, _ = s.repo.UpdateVipBudget(ctx, u.ID, newRemaining)
-			}
-		}
-	}
-
 	if expiredCount > 0 && s.onPromotionUpdated != nil {
 		s.onPromotionUpdated()
 	}

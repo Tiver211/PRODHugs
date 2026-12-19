@@ -269,3 +269,12 @@ func (r *repo) UpdateVipBudget(ctx context.Context, id uuid.UUID, remainingSecon
 
 	return toModelUser(u), nil
 }
+
+func (r *repo) LockForUpdate(ctx context.Context, id uuid.UUID) (*models.User, error) {
+	q := repository.Queries(ctx, r.q)
+	u, err := q.LockUserForUpdate(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return toModelUser(u), nil
+}

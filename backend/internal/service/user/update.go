@@ -131,13 +131,12 @@ func (s *service) RevokeAllUserRefreshTokens(ctx context.Context, userID uuid.UU
 }
 
 func (s *service) PromoteUser(ctx context.Context, id uuid.UUID, bid int32, message *string) (*models.User, error) {
-	u, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-
 	var result *models.User
-	err = s.tx.RunInTx(ctx, func(txCtx context.Context) error {
+	err := s.tx.RunInTx(ctx, func(txCtx context.Context) error {
+		u, err := s.repo.LockForUpdate(txCtx, id)
+		if err != nil {
+			return err
+		}
 		now := time.Now()
 		isAlreadyPromoted := u.PromotedUntil != nil && u.PromotedUntil.After(now)
 

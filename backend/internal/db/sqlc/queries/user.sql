@@ -422,3 +422,9 @@ UPDATE users
 SET promoted_until = $2, promotion_message = $3, promotion_bid = $4
 WHERE id = $1
 RETURNING *;
+
+-- name: LockUserForUpdate :one
+SELECT * FROM users WHERE id = $1 FOR UPDATE;
+
+-- name: LockUsersForHug :many
+SELECT id FROM users WHERE id IN ($1, $2) ORDER BY id FOR UPDATE;

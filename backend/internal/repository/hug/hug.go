@@ -321,3 +321,9 @@ func (r *repo) ListRecapHugs2026(ctx context.Context, userID uuid.UUID) ([]model
 	}
 	return hugs, nil
 }
+
+func (r *repo) LockUsersForHug(ctx context.Context, giverID, receiverID uuid.UUID) error {
+	q := repository.Queries(ctx, r.q)
+	_, err := q.LockUsersForHug(ctx, storage.LockUsersForHugParams{ID: giverID, ID_2: receiverID})
+	return err
+}
