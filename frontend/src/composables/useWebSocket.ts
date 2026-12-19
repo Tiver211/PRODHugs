@@ -1,3 +1,4 @@
+import { clientInfo } from '@/lib/clientInfo'
 import { ref } from 'vue'
 import { ensureAccessToken } from '@/lib/token'
 
@@ -76,7 +77,7 @@ export function useWebSocket() {
         if (gen !== connectGeneration) return
         // An expired access token can be rejected before the first connected frame.
         refreshRequired = true
-        ws.send(JSON.stringify({ type: 'auth', token }))
+        ws.send(JSON.stringify({ type: 'auth', token, client: clientInfo() }))
         // The server sets connected only after validating and registering auth.
         connected.value = false
         if (reconnectTimeout) {

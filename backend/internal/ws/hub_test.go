@@ -1,7 +1,10 @@
 package ws
 
 import (
+	"bytes"
+	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,6 +12,7 @@ import (
 	"time"
 
 	"go-service-template/internal/jwt"
+	"go-service-template/internal/logging"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
@@ -111,5 +115,43 @@ func TestOnlyPongsExtendDeadline(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestOneLogPerSocket(t *testing.T) {
+	manager := jwt.NewManager("test", time.Minute, time.Hour)
+	hub := NewHub(manager)
+	e := echo.New()
+	var buf bytes.Buffer
+	done := make(chan struct{})
+	e.Use(logging.Access(slog.New(slog.NewJSONHandler(&buf, nil))))
+	e.GET("/", hub.HandleWS)
+	conn := dialTestWS(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { defer close(done); e.ServeHTTP(w, r) }))
+	token, _, err := manager.GenerateAccessToken(uuid.New(), "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = websocket.JSON.Send(conn, wsAuthMessage{Type: "auth", Token: token, Client: "telegram/abcdef123456"}); err != nil {
+		t.Fatal(err)
+	}
+	var frame string
+	if err = websocket.Message.Receive(conn, &frame); err != nil {
+		t.Fatal(err)
+	}
+	if err = websocket.Message.Send(conn, `{"type":"pong"}`); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("handler did not return")
+	}
+	var event map[string]any
+	if err = json.Unmarshal(buf.Bytes(), &event); err != nil {
+		t.Fatal(err)
+	}
+	if event["component"] != "ws" || event["client_type"] != "telegram" || event["client_version"] != "abcdef123456" || event["pong_count"] != float64(1) || event["request_id"] == "" || event["request_id"] == nil || event["duration_ms"] == nil || strings.Contains(buf.String(), token) {
+		t.Fatal("unexpected socket event")
 	}
 }

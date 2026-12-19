@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"os"
 	"sync"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"go-service-template/internal/jwt"
+	"go-service-template/internal/logging"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
@@ -33,8 +33,9 @@ type WSMessage struct {
 }
 
 type wsAuthMessage struct {
-	Type  string `json:"type"`
-	Token string `json:"token"`
+	Client string `json:"client,omitempty"`
+	Type   string `json:"type"`
+	Token  string `json:"token"`
 }
 
 type wsHeartbeatMessage struct {
@@ -80,12 +81,15 @@ func (h *Hub) HandleWS(c echo.Context) error {
 		ws.MaxPayloadBytes = 4096
 
 		var authMsg wsAuthMessage
+		reason, pongs := "invalid_auth_frame", 0
+		defer func() { logging.SocketClosed(c, authMsg.Client, reason, pongs) }()
 		if err := websocket.JSON.Receive(ws, &authMsg); err != nil || authMsg.Type != "auth" || authMsg.Token == "" {
 			return
 		}
 
 		userID, role, tokenType, _, exp, err := h.jwtManager.ParseToken(authMsg.Token)
 		if err != nil || tokenType != "access" {
+			reason = "auth_rejected"
 			return
 		}
 
@@ -102,6 +106,7 @@ func (h *Hub) HandleWS(c echo.Context) error {
 		// Auth is complete only after the client has been registered. The client
 		// uses this message as the authoritative connected signal.
 		if err := writeWS(ws, []byte(`{"type":"connected"}`)); err != nil {
+			reason = "write_error"
 			h.unregister(cl)
 			return
 		}
@@ -137,9 +142,7 @@ func (h *Hub) HandleWS(c echo.Context) error {
 
 		// Only application pongs renew liveness. A live socket must still
 		// reauthenticate when its access token expires.
-		reason, pongs := readPongs(ws, expires, readTimeout)
-		slog.Info("websocket closed", "component", "ws", "close_reason", reason,
-			"pong_count", pongs, "request_id", c.Response().Header().Get(echo.HeaderXRequestID))
+		reason, pongs = readPongs(ws, expires, readTimeout)
 
 		// Unregister BEFORE closing the channel to prevent Broadcast/SendToUser
 		// from sending on a closed channel (which would panic).

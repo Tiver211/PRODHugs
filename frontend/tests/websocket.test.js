@@ -55,7 +55,7 @@ test('connected requires server acknowledgement and JSON pings get pongs', async
   ws.receive('connected')
   expect(client.connected.value).toBe(true)
   ws.receive('ping')
-  expect(ws.sent).toEqual([{ type: 'auth', token: 'initial' }, { type: 'pong' }])
+  expect(ws.sent).toEqual([{ type: 'auth', token: 'initial', client: 'web' }, { type: 'pong' }])
   ws.close()
   client.disconnect()
   jest.advanceTimersByTime(3000)
@@ -73,7 +73,7 @@ test('rejected initial auth refreshes and retries after a temporary failure', as
   fetch.mockResolvedValueOnce(Response.json({ token: 'fresh' }))
   retry()
   sockets[1].onopen()
-  expect(sockets[1].sent).toEqual([{ type: 'auth', token: 'fresh' }])
+  expect(sockets[1].sent).toEqual([{ type: 'auth', token: 'fresh', client: 'web' }])
 })
 
 test('persistent refresh failure stops after three attempts', async () => {
@@ -85,4 +85,19 @@ test('persistent refresh failure stops after three attempts', async () => {
   jest.advanceTimersByTime(3000)
   expect(fetch).toHaveBeenCalledTimes(3)
   expect(sockets).toHaveLength(1)
+})
+
+test('Mini App identifies itself consistently at handshake and refresh', async () => {
+  const previous = globalThis.document
+  try {
+    globalThis.document = { documentElement: { dataset: { telegramMiniApp: 'true' } } }
+    await client.connect()
+    sockets[0].onopen()
+    expect(sockets[0].sent[0].client).toBe('telegram')
+    sockets[0].close()
+    retry()
+    expect(fetch.mock.calls[0][1].headers['X-Prodhugs-Client']).toBe('telegram')
+  } finally {
+    globalThis.document = previous
+  }
 })

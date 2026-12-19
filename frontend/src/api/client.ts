@@ -1,3 +1,4 @@
+import { clientHeaders } from '@/lib/clientInfo'
 import type { Hug as RecapHug } from '@/recap/types'
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import router from '@/router'
@@ -22,22 +23,14 @@ const apiV2 = axios.create({
   withCredentials: true,
 })
 
-apiV2.interceptors.request.use((config) => {
-  const token = getAccessToken()
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
-  }
-  return config
-})
-
-// ── Request interceptor: attach access token ──
-api.interceptors.request.use((config) => {
-  const token = getAccessToken()
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
-  }
-  return config
-})
+for (const client of [api, apiV2]) {
+  client.interceptors.request.use((config) => {
+    config.headers.set(clientHeaders())
+    const token = getAccessToken()
+    if (token) config.headers.Authorization = `Bearer ${token}`
+    return config
+  })
+}
 
 // ── Response interceptor: silent refresh on 401 ──
 const AUTH_PATHS = [
