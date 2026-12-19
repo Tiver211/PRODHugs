@@ -14,6 +14,17 @@ components:
       bearerFormat: JWT
 
   schemas:
+    AccountSession:
+      type: object
+      required: [id, current, started_at, refreshed_at, expires_at, device, login_method]
+      properties:
+        id: {type: string, format: uuid}
+        current: {type: boolean}
+        started_at: {type: string, format: date-time}
+        refreshed_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        device: {type: string}
+        login_method: {type: string}
     Gender:
       type: string
       enum:
@@ -1026,6 +1037,39 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /auth/sessions:
+    get:
+      operationId: listSessions
+      security:
+        - BearerAuth: ["user", "admin"]
+      responses:
+        '200':
+          description: Active sessions for the authenticated account
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/AccountSession'}
+    delete:
+      operationId: revokeAllSessions
+      security:
+        - BearerAuth: ["user", "admin"]
+      responses:
+        '204':
+          description: All sessions revoked, including the current session
+  /auth/sessions/{sessionId}:
+    delete:
+      operationId: revokeSession
+      security:
+        - BearerAuth: ["user", "admin"]
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '204':
+          description: Session no longer active for this account
   /auth/logout:
     post:
       summary: Logout and clear refresh token cookie
