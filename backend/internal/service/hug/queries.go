@@ -8,6 +8,8 @@ import (
 	"go-service-template/internal/errorz"
 	"go-service-template/internal/models"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/google/uuid"
 	"golang.org/x/sync/errgroup"
 )
@@ -188,7 +190,10 @@ func (s *service) BuyHugSlot(ctx context.Context, userID uuid.UUID) (*models.Slo
 	)
 
 	err := s.tx.RunInTx(ctx, func(txCtx context.Context) error {
-		// Get current slot count
+		// Lock the user row so concurrent purchases cannot use the same price.
+		if _, err := s.userRepo.LockForUpdate(txCtx, userID); err != nil {
+			return err
+		}
 		currentSlots, err := s.userRepo.GetUserSlots(txCtx, userID)
 		if err != nil {
 			return err
@@ -258,26 +263,21 @@ func (s *service) ClaimDailyReward(ctx context.Context, userID uuid.UUID) (int32
 
 	// Wrap check + claim + balance update in a transaction to prevent double-claiming.
 	err := s.tx.RunInTx(ctx, func(txCtx context.Context) error {
-		// Check if already claimed today
-		existing, err := s.dailyRepo.GetDailyReward(txCtx, userID)
-		if err != nil {
-			return err
-		}
-
-		if existing != nil && existing.LastClaimedAt.UTC().Format("2006-01-02") == models.Today() {
-			// Already claimed today
-			bal, err := s.balanceRepo.GetBalance(txCtx, userID)
-			if err != nil {
-				return err
+		reward, err := s.dailyRepo.ClaimDailyReward(txCtx, userID)
+		if err == pgx.ErrNoRows {
+			existing, getErr := s.dailyRepo.GetDailyReward(txCtx, userID)
+			if getErr != nil {
+				return getErr
+			}
+			bal, getErr := s.balanceRepo.GetBalance(txCtx, userID)
+			if getErr != nil {
+				return getErr
 			}
 			alreadyClaimed = true
 			streakDays = existing.StreakDays
 			balAmount = bal.Amount
 			return nil
 		}
-
-		// Claim
-		reward, err := s.dailyRepo.ClaimDailyReward(txCtx, userID)
 		if err != nil {
 			return err
 		}

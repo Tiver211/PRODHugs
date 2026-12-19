@@ -38,3 +38,10 @@ LEFT JOIN hug_cooldowns c ON c.user_a_id = LEAST(@viewer_id::uuid, p.id)
                          AND c.user_b_id = GREATEST(@viewer_id::uuid, p.id)
 LEFT JOIN pair_intimacy i ON i.user_a_id = LEAST(@viewer_id::uuid, p.id)
                          AND i.user_b_id = GREATEST(@viewer_id::uuid, p.id);
+
+-- name: LockCooldown :one
+SELECT user_a_id, user_b_id, last_hug_at, cooldown_seconds, decline_cooldown_until
+FROM hug_cooldowns
+WHERE user_a_id = LEAST($1::UUID, $2::UUID)
+  AND user_b_id = GREATEST($1::UUID, $2::UUID)
+FOR UPDATE;
