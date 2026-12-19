@@ -30,9 +30,18 @@ let isIntentionallyDisconnected = false
 // Monotonically increasing ID to scope onclose handlers to the correct socket instance.
 let connectGeneration = 0
 let connecting: Promise<void> | null = null
-let hasConnectedBefore = false
+let refreshRequired = false
+let refreshFailures = 0
 
 export function useWebSocket() {
+  function scheduleReconnect() {
+    if (isIntentionallyDisconnected || reconnectTimeout) return
+    reconnectTimeout = setTimeout(() => {
+      reconnectTimeout = null
+      void connect()
+    }, 3000)
+  }
+
   async function connect() {
     // Prevent duplicate connections
     if (socket.value && socket.value.readyState !== WebSocket.CLOSED) {
@@ -41,23 +50,32 @@ export function useWebSocket() {
 
     isIntentionallyDisconnected = false
 
-    // Get JWT token from localStorage
     if (connecting) return connecting
+    const gen = ++connectGeneration
     connecting = (async () => {
-      const token = await ensureAccessToken(hasConnectedBefore)
-      if (!token || isIntentionallyDisconnected) return
+      const token = await ensureAccessToken(refreshRequired)
+      if (gen !== connectGeneration) return
+      if (!token) {
+        // Refresh returns null for both outages and invalid sessions. Bound
+        // retries so a revoked cookie cannot cause an endless refresh loop.
+        if (++refreshFailures < 3) scheduleReconnect()
+        return
+      }
+      refreshFailures = 0
+      refreshRequired = false
 
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
       const url = `${proto}//${window.location.host}/api/v1/ws`
 
-      // Increment generation so stale onclose handlers from previous sockets are ignored.
-      const gen = ++connectGeneration
       const ws = new WebSocket(url)
 
       // Assign immediately to prevent duplicate connect() calls passing the null guard.
       socket.value = ws
 
       ws.onopen = () => {
+        if (gen !== connectGeneration) return
+        // An expired access token can be rejected before the first connected frame.
+        refreshRequired = true
         ws.send(JSON.stringify({ type: 'auth', token }))
         // The server sets connected only after validating and registering auth.
         connected.value = false
@@ -68,6 +86,7 @@ export function useWebSocket() {
       }
 
       ws.onmessage = (event) => {
+        if (gen !== connectGeneration) return
         try {
           const msg = JSON.parse(event.data) as IncomingWSMessage
           if (msg.type === 'ping') {
@@ -76,7 +95,6 @@ export function useWebSocket() {
           }
           if (msg.type === 'connected') {
             connected.value = true
-            hasConnectedBefore = true
             return
           }
           const handlers = listeners.get(msg.type)
@@ -95,13 +113,7 @@ export function useWebSocket() {
 
         connected.value = false
         socket.value = null
-        // Auto-reconnect after 3 seconds, unless intentionally disconnected
-        if (!isIntentionallyDisconnected && !reconnectTimeout) {
-          reconnectTimeout = setTimeout(() => {
-            reconnectTimeout = null
-            void connect()
-          }, 3000)
-        }
+        scheduleReconnect()
       }
 
       ws.onerror = () => ws.close()
@@ -109,7 +121,7 @@ export function useWebSocket() {
     try {
       await connecting
     } finally {
-      connecting = null
+      if (gen === connectGeneration) connecting = null
     }
   }
 
@@ -132,6 +144,9 @@ export function useWebSocket() {
     isIntentionallyDisconnected = true
     // Increment generation so any pending onclose from the current socket is ignored.
     connectGeneration++
+    connecting = null
+    refreshRequired = false
+    refreshFailures = 0
     // Clear reconnect timeout
     if (reconnectTimeout) {
       clearTimeout(reconnectTimeout)

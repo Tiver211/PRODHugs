@@ -54,7 +54,7 @@ func (s *LoginStore) finish(token string, result PollResult) bool {
 		}
 		n, err := finishLogin.Run(context.Background(), s.db, []string{pollPrefix + token}, data).Int()
 		if err != nil {
-			slog.Error("cannot complete Telegram session")
+			slog.Error("cannot complete Telegram session", "component", "telegram", "error_kind", telegramErrorKind(err))
 		}
 		return err == nil && n == 1
 	}

@@ -34,7 +34,7 @@ func NewNotifier(client *Client, bot *Bot, repo userRepo, logger *slog.Logger) *
 		client: client,
 		bot:    bot,
 		repo:   repo,
-		logger: logger,
+		logger: logger.With("component", "telegram"),
 	}
 }
 
@@ -47,7 +47,7 @@ func (n *Notifier) Enabled() bool {
 func (n *Notifier) NotifyHugSuggestion(ctx context.Context, receiverID uuid.UUID, hugID uuid.UUID, giverID uuid.UUID, hugType string, comment *string) {
 	giver, err := n.repo.GetByID(ctx, giverID)
 	if err != nil {
-		n.logger.Error("telegram: failed to look up giver", "giver_id", giverID, "error", err)
+		n.logger.Error("telegram: failed to look up giver", "error_kind", telegramErrorKind(err))
 		return
 	}
 	text := invitationText(displayName(giver), hugType, comment)
@@ -70,12 +70,12 @@ func invitationText(name, hugType string, comment *string) string {
 func (n *Notifier) NotifyHugCompleted(ctx context.Context, hugID, giverID, receiverID uuid.UUID, hugType string, bonusCoins int32, comment *string) {
 	giver, err := n.repo.GetByID(ctx, giverID)
 	if err != nil {
-		n.logger.Error("telegram: failed to look up giver", "giver_id", giverID, "error", err)
+		n.logger.Error("telegram: failed to look up giver", "error_kind", telegramErrorKind(err))
 		return
 	}
 	receiver, err := n.repo.GetByID(ctx, receiverID)
 	if err != nil {
-		n.logger.Error("telegram: failed to look up receiver", "receiver_id", receiverID, "error", err)
+		n.logger.Error("telegram: failed to look up receiver", "error_kind", telegramErrorKind(err))
 		return
 	}
 
@@ -137,7 +137,7 @@ func pluralObnimani(n int) string {
 func (n *Notifier) NotifyHugDeclined(ctx context.Context, giverID, receiverID uuid.UUID) {
 	receiver, err := n.repo.GetByID(ctx, receiverID)
 	if err != nil {
-		n.logger.Error("telegram: failed to look up receiver", "receiver_id", receiverID, "error", err)
+		n.logger.Error("telegram: failed to look up receiver", "error_kind", telegramErrorKind(err))
 		return
 	}
 
@@ -149,7 +149,7 @@ func (n *Notifier) NotifyHugDeclined(ctx context.Context, giverID, receiverID uu
 func (n *Notifier) NotifyHugCancelled(ctx context.Context, receiverID, giverID uuid.UUID) {
 	giver, err := n.repo.GetByID(ctx, giverID)
 	if err != nil {
-		n.logger.Error("telegram: failed to look up giver", "giver_id", giverID, "error", err)
+		n.logger.Error("telegram: failed to look up giver", "error_kind", telegramErrorKind(err))
 		return
 	}
 
@@ -164,7 +164,7 @@ func (n *Notifier) sendToUser(ctx context.Context, userID uuid.UUID, text string
 
 	telegramID, err := n.repo.GetTelegramID(ctx, userID)
 	if err != nil {
-		n.logger.Error("telegram: failed to get user telegram_id", "user_id", userID, "error", err)
+		n.logger.Error("telegram: failed to get user telegram_id", "error_kind", telegramErrorKind(err))
 		return
 	}
 	if telegramID == nil {
@@ -172,7 +172,7 @@ func (n *Notifier) sendToUser(ctx context.Context, userID uuid.UUID, text string
 	}
 
 	if err := n.client.SendMessage(*telegramID, text); err != nil {
-		n.logger.Error("telegram: failed to send message", "user_id", userID, "telegram_id", *telegramID, "error", err)
+		n.logger.Error("telegram: failed to send message", "error_kind", telegramErrorKind(err))
 	}
 }
 
